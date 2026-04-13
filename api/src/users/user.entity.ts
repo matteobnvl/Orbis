@@ -1,4 +1,9 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity('users')
 export class User {
@@ -8,7 +13,13 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  @Column({ type: 'varchar', unique: true, nullable: true, length: 32, default: null })
+  @Column({
+    type: 'varchar',
+    unique: true,
+    nullable: true,
+    length: 32,
+    default: null,
+  })
   username: string | null;
 
   @CreateDateColumn()
