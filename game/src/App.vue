@@ -6,13 +6,14 @@ import { useAuth } from './composables/useAuth';
 
 const { user, logout } = useAuth();
 const showModal = ref(false);
+const playing   = ref(false);
 </script>
 
 <template>
   <div class="layout">
-    <PhaserGame />
+    <PhaserGame v-if="playing" />
 
-    <div class="overlay">
+    <div v-if="!playing" class="overlay">
       <header class="nav">
         <span class="brand">ORBIS</span>
         <div v-if="user" class="user-info">
@@ -29,7 +30,7 @@ const showModal = ref(false);
 
         <div v-if="user" class="hero-actions">
           <p class="welcome">Bienvenue, {{ user.username ?? user.email }} 👋</p>
-          <button class="btn-primary">Jouer</button>
+          <button class="btn-primary" @click="playing = true">Jouer</button>
         </div>
         <div v-else class="hero-actions">
           <button class="btn-primary" @click="showModal = true">Commencer</button>
@@ -52,6 +53,7 @@ const showModal = ref(false);
 .overlay {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   pointer-events: none;
