@@ -1,31 +1,18 @@
-import { Boot } from './scenes/Boot';
-import { GameOver } from './scenes/GameOver';
-import { Game as MainGame } from './scenes/Game';
+import { AUTO, Game, Scale } from 'phaser';
 import { MainMenu } from './scenes/MainMenu';
-import { AUTO, Game } from 'phaser';
-import { Preloader } from './scenes/Preloader';
 
-// Find out more information about the Game Config at:
-// https://docs.phaser.io/api-documentation/typedef/types-core#gameconfig
 const config: Phaser.Types.Core.GameConfig = {
-    type: AUTO,
-    width: 1024,
-    height: 768,
-    parent: 'game-container',
-    backgroundColor: '#028af8',
-    scene: [
-        Boot,
-        Preloader,
-        MainMenu,
-        MainGame,
-        GameOver
-    ]
+  type: AUTO,
+  backgroundColor: '#0a0e1a',
+  scene: [MainMenu],
+  scale: {
+    mode: Scale.RESIZE,
+    autoCenter: Scale.CENTER_BOTH,
+    width: '100%',
+    height: '100%',
+  },
 };
 
-const StartGame = (parent: string) => {
-
-    return new Game({ ...config, parent });
-
-}
+const StartGame = (parent: string) => new Game({ ...config, parent });
 
 export default StartGame;

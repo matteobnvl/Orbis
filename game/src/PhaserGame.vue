@@ -2,42 +2,40 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { EventBus } from './game/EventBus';
 import StartGame from './game/main';
-import * as Phaser from 'phaser';
 
-// Save the current scene instance
 const scene = ref();
 const game = ref();
 
-const emit = defineEmits(['current-active-scene']);
-
 onMounted(() => {
+  game.value = StartGame('game-container');
 
-    game.value = StartGame('game-container');
-    
-    EventBus.on('current-scene-ready', (scene_instance: Phaser.Scene) => {
-        
-        emit('current-active-scene', scene_instance);
-    
-        scene.value = scene_instance;
-    
-    });
-
+  EventBus.on('current-scene-ready', (scene_instance: Phaser.Scene) => {
+    scene.value = scene_instance;
+  });
 });
 
 onUnmounted(() => {
-
-    if (game.value)
-    {
-        game.value.destroy(true);
-        game.value = null;
-    }
-
+  if (game.value) {
+    game.value.destroy(true);
+    game.value = null;
+  }
 });
 
 defineExpose({ scene, game });
-
 </script>
 
 <template>
-    <div id="game-container"></div>
+  <div id="game-container" />
 </template>
+
+<style scoped>
+#game-container {
+  position: absolute;
+  inset: 0;
+}
+
+#game-container :deep(canvas) {
+  width: 100% !important;
+  height: 100% !important;
+}
+</style>

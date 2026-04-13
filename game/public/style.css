@@ -1,18 +1,19 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
 body {
     margin: 0;
     padding: 0;
     color: rgba(255, 255, 255, 0.87);
-    background-color: #000000; 
+    background-color: #0a0e1a;
     font-family: Arial, Helvetica, sans-serif;
 }
 
 #app {
-    width: 100%;
+    width: 100vw;
     height: 100vh;
     overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: center;
 }
 
 .spritePosition {
