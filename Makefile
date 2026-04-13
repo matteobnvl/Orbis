@@ -1,7 +1,7 @@
 .PHONY: install install-api install-game \
         dev dev-api dev-game \
         build build-api build-game \
-        db db-up db-down db-logs db-reset \
+        db db-up db-down db-logs db-reset mail-ui \
         test lint clean help
 
 # ─── Setup ────────────────────────────────────────────────────────────────────
@@ -18,10 +18,10 @@ install-game: ## Install game dependencies
 
 db: db-up ## Alias → db-up
 
-db-up: ## Start PostgreSQL container
-	docker compose up -d db
+db-up: ## Start PostgreSQL + Mailpit containers
+	docker compose up -d db mailpit
 
-db-down: ## Stop and remove PostgreSQL container
+db-down: ## Stop all containers
 	docker compose down
 
 db-logs: ## Stream PostgreSQL logs
@@ -29,7 +29,10 @@ db-logs: ## Stream PostgreSQL logs
 
 db-reset: ## Destroy volume and restart PostgreSQL (data loss!)
 	docker compose down -v
-	docker compose up -d db
+	docker compose up -d db mailpit
+
+mail-ui: ## Open Mailpit web UI (http://localhost:8025)
+	open http://localhost:8025
 
 # ─── Development ──────────────────────────────────────────────────────────────
 
