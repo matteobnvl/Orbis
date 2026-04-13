@@ -1,0 +1,58 @@
+.PHONY: install install-api install-game \
+        dev dev-api dev-game \
+        build build-api build-game \
+        test lint clean help
+
+# ─── Setup ────────────────────────────────────────────────────────────────────
+
+install: install-api install-game ## Install all dependencies
+
+install-api: ## Install API dependencies
+	cd api && npm install
+
+install-game: ## Install game dependencies
+	cd game && npm install
+
+# ─── Development ──────────────────────────────────────────────────────────────
+
+dev: ## Run API and game dev servers in parallel
+	make -j2 dev-api dev-game
+
+dev-api: ## Run API in watch mode (http://localhost:3000)
+	cd api && npm run start:dev
+
+dev-game: ## Run game dev server (http://localhost:8080)
+	cd game && npm run dev-nolog
+
+# ─── Build ────────────────────────────────────────────────────────────────────
+
+build: build-api build-game ## Build both projects for production
+
+build-api: ## Build API
+	cd api && npm run build
+
+build-game: ## Build game
+	cd game && npm run build-nolog
+
+# ─── Test & Lint ──────────────────────────────────────────────────────────────
+
+test: ## Run API tests
+	cd api && npm run test
+
+test-cov: ## Run API tests with coverage
+	cd api && npm run test:cov
+
+lint: ## Lint API source
+	cd api && npm run lint
+
+# ─── Misc ─────────────────────────────────────────────────────────────────────
+
+clean: ## Remove node_modules and build artifacts
+	rm -rf api/node_modules api/dist
+	rm -rf game/node_modules game/dist
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+.DEFAULT_GOAL := help
