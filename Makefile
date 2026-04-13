@@ -1,6 +1,7 @@
 .PHONY: install install-api install-game \
         dev dev-api dev-game \
         build build-api build-game \
+        db db-up db-down db-logs db-reset \
         test lint clean help
 
 # ─── Setup ────────────────────────────────────────────────────────────────────
@@ -13,9 +14,26 @@ install-api: ## Install API dependencies
 install-game: ## Install game dependencies
 	cd game && npm install
 
+# ─── Database ─────────────────────────────────────────────────────────────────
+
+db: db-up ## Alias → db-up
+
+db-up: ## Start PostgreSQL container
+	docker compose up -d db
+
+db-down: ## Stop and remove PostgreSQL container
+	docker compose down
+
+db-logs: ## Stream PostgreSQL logs
+	docker compose logs -f db
+
+db-reset: ## Destroy volume and restart PostgreSQL (data loss!)
+	docker compose down -v
+	docker compose up -d db
+
 # ─── Development ──────────────────────────────────────────────────────────────
 
-dev: ## Run API and game dev servers in parallel
+dev: db-up ## Start DB then run API + game dev servers in parallel
 	make -j2 dev-api dev-game
 
 dev-api: ## Run API in watch mode (http://localhost:3000)
