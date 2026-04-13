@@ -1,0 +1,29 @@
+meta {
+  name: Verify Code
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/auth/verify-code
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "email": "{{email}}",
+    "code": "253709"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+      bru.setVar("access_token", res.body.access_token);
+    }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
