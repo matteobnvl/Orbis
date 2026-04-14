@@ -10,6 +10,10 @@ RUN npm ci
 # Copy project
 COPY sources/. .
 
+# URL de l'API — passée au build via --build-arg VITE_API_URL=...
+ARG VITE_API_URL=http://localhost:3000
+ENV VITE_API_URL=$VITE_API_URL
+
 # Build
 RUN npm run build
 
