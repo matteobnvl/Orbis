@@ -16,9 +16,21 @@ export class Preloader extends Scene
 
     create (): void
     {
+        this.createPixelTexture();
         this.registerFrames();
         this.registerAnimations();
         this.scene.start('Game');
+    }
+
+    /** Texture 1×1 blanche utilisée comme base pour les corps physiques statiques */
+    private createPixelTexture (): void
+    {
+        const g = this.make.graphics();
+        g.fillStyle(0xffffff);
+        g.fillRect(0, 0, 1, 1);
+        g.setVisible(false);
+        g.generateTexture('pixel', 1, 1);
+        g.destroy();
     }
 
     private registerFrames (): void
