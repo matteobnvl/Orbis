@@ -31,6 +31,11 @@ export class Game extends Scene
         this.currentBiome = RESOURCE_BIOME[gameConfig.resourceType] ?? Biome.Nature;
         this.buildMap(this.currentBiome);
 
+        // ── Cinématique d'introduction ────────────────────────────────────────
+        this.player.freeze();
+        this.listenCinematicEvents();
+        this.scene.launch('CinematicScene');
+
         EventBus.emit('current-scene-ready', this);
     }
 
@@ -38,6 +43,32 @@ export class Game extends Scene
     {
         this.player.update();
         this.map.update(this.player.sprite.x, this.player.sprite.y);
+    }
+
+    // ─── Cinématique ──────────────────────────────────────────────────────────
+
+    /** Branche les événements émis par CinematicScene vers cette scène. */
+    private listenCinematicEvents (): void
+    {
+        // Portail visible sur la vraie map (à implémenter quand l'asset sera prêt)
+        this.events.once('cinematic:portal', () => {
+            // TODO : faire apparaître le portail Phaser sur la map réelle ici
+        });
+
+        // Aspiration : faire disparaître le sprite "Marie" de la map si présent
+        this.events.once('cinematic:absorb', () => {
+            // TODO : tween d'aspiration sur le sprite Marie de la map
+        });
+
+        // Tremblement de la caméra principale (visible derrière l'overlay)
+        this.events.once('cinematic:shake', () => {
+            this.cameras.main.shake(520, 0.014);
+        });
+
+        // Fin de cinématique : rend le contrôle au joueur
+        this.events.once('cinematic:end', () => {
+            this.player.unfreeze();
+        });
     }
 
     // ─── Privé ──────────────────────────────────────────────────────────────────
