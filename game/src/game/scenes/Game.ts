@@ -7,6 +7,7 @@ import { Biome }                    from '../constants/biomes';
 import { gameConfig }               from '../gameConfig';
 import { DRUIDE_ANGRY_CINEMATIC }   from '../cinematics/druide-angry';
 import type { CinematicConfig }     from '../cinematics/types';
+import {INTRO_CINEMATIC} from "../cinematics/intro.ts";
 
 // Taille de la map Tiled : 100×100 tiles de 16px
 const MAP_W = 100 * 16;
