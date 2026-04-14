@@ -51,6 +51,8 @@ function closeWorldSelect (): void {
   EventBus.emit('portal-leave');
 }
 
+onMounted(()   => EventBus.on('portal-enter',  onPortalEnter));
+onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 // ── Quête ajoutée en fin de cinématique ──────────────────────────────────────
 import type { QuestPayload, FlagPayload } from './game/cinematics/types';
 
