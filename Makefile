@@ -9,10 +9,10 @@
 install: install-api install-game ## Install all dependencies
 
 install-api: ## Install API dependencies
-	cd api && npm install
+	cd api/sources && npm install
 
 install-game: ## Install game dependencies
-	cd game && npm install
+	cd game/sources && npm install
 
 # ─── Database ─────────────────────────────────────────────────────────────────
 
@@ -40,36 +40,36 @@ dev: db-up  ## Start DB then run API + game dev servers in parallel
 	make -j2 dev-api dev-game
 
 dev-api: ## Run API in watch mode (http://localhost:3000)
-	cd api && npm run start:dev
+	cd api/sources && npm run start:dev
 
 dev-game: ## Run game dev server (http://localhost:8080)
-	cd game && npm run dev-nolog
+	cd game/sources && npm run dev-nolog
 
 # ─── Build ────────────────────────────────────────────────────────────────────
 
 build: build-api build-game ## Build both projects for production
 
 build-api: ## Build API
-	cd api && npm run build
+	cd api/sources && npm run build
 
 build-game: ## Build game
-	cd game && npm run build-nolog
+	cd game/sources && npm run build-nolog
 
 # ─── Test & Lint ──────────────────────────────────────────────────────────────
 
 test: ## Run API tests
-	cd api && npm run test
+	cd api/sources && npm run test
 
 test-cov: ## Run API tests with coverage
-	cd api && npm run test:cov
+	cd api/sources && npm run test:cov
 
 lint: ## Lint API source
-	cd api && npm run lint
+	cd api/sources && npm run lint
 
 # ─── Misc ─────────────────────────────────────────────────────────────────────
 
 clean: ## Remove node_modules and build artifacts
-	rm -rf api/node_modules api/dist
+	rm -rf api/sources/node_modules api/sources/dist
 	rm -rf game/node_modules game/dist
 
 help: ## Show this help

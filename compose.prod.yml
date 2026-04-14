@@ -1,0 +1,64 @@
+services:
+  api:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-ton-org}/orbis/api:latest
+    container_name: nestjs-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      # Base de données
+      DB_HOST:     ${DB_HOST:-db}
+      DB_PORT:     ${DB_PORT:-5432}
+      DB_USER:     ${DB_USER:-orbis}
+      DB_PASSWORD: ${DB_PASSWORD:-orbis}
+      DB_NAME:     ${DB_NAME:-orbis}
+      # Auth
+      JWT_SECRET:     ${JWT_SECRET:-change_me_in_production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      # CORS
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      # SMTP
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@orbis.app}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-ton-org}/orbis/frontend:latest
+    container_name: vue-vite
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orbis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orbis}
+      POSTGRES_DB: ${POSTGRES_DB:-orbis}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orbis}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # UI
+    environment:
+      MP_MAX_MESSAGES: 500
+
+volumes:
+  postgres_data:

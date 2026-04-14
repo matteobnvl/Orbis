@@ -15,7 +15,7 @@ import { GameModule } from './game/game.module';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
-        host: config.get<string>('DB_HOST', 'localhost'),
+        host: config.get<string>('DB_HOST', 'db'),
         port: config.get<number>('DB_PORT', 5432),
         username: config.get<string>('DB_USER', 'orbis'),
         password: config.get<string>('DB_PASSWORD', 'orbis'),
