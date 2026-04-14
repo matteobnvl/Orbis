@@ -18,15 +18,16 @@ export class Player
     private keys: Keys;
     private facing: Direction = Direction.Down;
 
-    constructor (scene: Phaser.Scene)
+    constructor (scene: Phaser.Scene, x?: number, y?: number)
     {
         this.sprite = scene.physics.add.sprite(
-            scene.scale.width  / 2,
-            scene.scale.height / 2,
+            x ?? scene.scale.width  / 2,
+            y ?? scene.scale.height / 2,
             PapiConfig.texture,
             `idle_${Direction.Down}_0`
         );
         this.sprite.setScale(PapiConfig.scale);
+        this.sprite.setDepth(10);
         this.sprite.setCollideWorldBounds(true);
         this.sprite.play(`papi-idle-${Direction.Down}`);
 
@@ -45,8 +46,22 @@ export class Player
         };
     }
 
+    private frozen = false;
+
+    freeze (): void
+    {
+        this.frozen = true;
+        this.sprite.setVelocity(0, 0);
+    }
+
+    unfreeze (): void
+    {
+        this.frozen = false;
+    }
+
     update (): void
     {
+        if (this.frozen) return;
         const { up, down, left, right, z, q, s, d } = this.keys;
 
         const goLeft  = left.isDown  || q.isDown;

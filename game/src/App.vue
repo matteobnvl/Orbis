@@ -1,12 +1,27 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import PhaserGame from './PhaserGame.vue';
 import AuthModal from './components/AuthModal.vue';
+import WorldSelectModal from './components/WorldSelectModal.vue';
 import { useAuth } from './composables/useAuth';
+import { EventBus } from './game/EventBus';
 
 const { user, logout } = useAuth();
-const showModal = ref(false);
-const playing   = ref(false);
+const showModal       = ref(false);
+const playing         = ref(false);
+const showWorldSelect = ref(false);
+
+function onPortalEnter (): void {
+    showWorldSelect.value = true;
+}
+
+function closeWorldSelect (): void {
+    showWorldSelect.value = false;
+    EventBus.emit('portal-leave');
+}
+
+onMounted(()   => EventBus.on('portal-enter', onPortalEnter));
+onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 </script>
 
 <template>
@@ -39,6 +54,7 @@ const playing   = ref(false);
     </div>
 
     <AuthModal v-if="showModal" @close="showModal = false" />
+    <WorldSelectModal v-if="showWorldSelect" @close="closeWorldSelect" />
   </div>
 </template>
 

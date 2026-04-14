@@ -5,6 +5,7 @@ import { Preloader } from './scenes/Preloader';
 const config: Phaser.Types.Core.GameConfig = {
     type: AUTO,
     backgroundColor: '#0a0e1a',
+    audio: { noAudio: true },
     physics: {
         default: 'arcade',
         arcade: { debug: false }
