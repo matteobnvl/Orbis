@@ -25,6 +25,6 @@ export class PapiConfig {
     ];
 
     // Paramètres en jeu
-    static readonly speed = 150;
-    static readonly scale = 3;
+    static readonly speed = 100;
+    static readonly scale = 1;
 }

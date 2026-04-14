@@ -1,66 +1,139 @@
 import { Scene }        from 'phaser';
+import * as Phaser      from 'phaser';
 import { EventBus }     from '../EventBus';
 import { Player }       from '../classes/Player';
 import { MapGenerator } from '../classes/MapGenerator';
 import { Biome }        from '../constants/biomes';
 import { gameConfig }   from '../gameConfig';
 
-/** Chaque ressource détermine le biome initial du cercle joueur. */
-const RESOURCE_BIOME: Record<string, Biome> = {
-    rune:       Biome.Ice,
-    lueur:      Biome.Nature,
-    eclat:      Biome.Water,
-    obsidienne: Biome.Fire,
-    ether:      Biome.Ice,
-};
+// Taille de la map Tiled : 100×100 tiles de 16px
+const MAP_W = 100 * 16;
+const MAP_H = 100 * 16;
+
+// Noms des tilesets tels qu'ils apparaissent dans Tiled (attribut name= des tsx)
+const TILESETS: Array<{ tiledName: string; textureKey: string }> = [
+    { tiledName: 'Modern_Exteriors_Complete_Tileset', textureKey: 'ts_modern'  },
+    { tiledName: 'Terrain',                           textureKey: 'ts_terrain' },
+    { tiledName: '11_Camping_16x16',                  textureKey: 'ts_camping' },
+    { tiledName: 'ferme',                             textureKey: 'ts_ferme'   },
+];
 
 export class Game extends Scene
 {
-    private player:       Player;
-    private map:          MapGenerator;
-    private currentBiome: Biome = Biome.Nature;
+    private player!:      Player;
+    private genMap:       MapGenerator | null = null;
 
-    constructor ()
+    // Layers Tiled — conservés pour pouvoir les détruire si on bascule vers une map générée
+    private tiledLayers:  (Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer)[] = [];
+    private tiledMap:     Phaser.Tilemaps.Tilemap | null = null;
+
+    constructor () { super('Game'); }
+
+    create (): void
     {
-        super('Game');
-    }
+        this.buildTiledMap();
 
-    create ()
-    {
-        // Biome initial dérivé de la ressource du cercle
-        this.currentBiome = RESOURCE_BIOME[gameConfig.resourceType] ?? Biome.Nature;
-        this.buildMap(this.currentBiome);
-
+        EventBus.on('biome-select', this.onBiomeSelect, this);
         EventBus.emit('current-scene-ready', this);
     }
 
-    update ()
+    update (): void
     {
         this.player.update();
-        this.map.update(this.player.sprite.x, this.player.sprite.y);
     }
 
-    // ─── Privé ──────────────────────────────────────────────────────────────────
+    // ─── Map Tiled ───────────────────────────────────────────────────────────────
 
-    private buildMap (biome: Biome): void
+    private buildTiledMap (): void
     {
-        if (this.map) this.map.destroy();
+        this.destroyCurrentMap();
 
-        this.map = new MapGenerator(this, {
+        const map      = this.make.tilemap({ key: 'map1' });
+        this.tiledMap  = map;
+
+        // Enregistrement des tilesets
+        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
+            map.addTilesetImage(tiledName, textureKey)!
+        ).filter(Boolean);
+
+        // Couches du sol et décorations (sous le joueur)
+        const layerOrder: Array<{ name: string; depth: number }> = [
+            { name: 'Base',          depth: 0  },
+            { name: 'Herbe',         depth: 1  },
+            { name: 'props1',        depth: 2  },
+            { name: 'props2',        depth: 3  },
+            { name: 'arbre_couche_1',depth: 5  },
+            { name: 'arbre_couche_2',depth: 8  },
+            // arbre_couche_3 & 4 passent AU-DESSUS du joueur (depth > 10)
+            { name: 'arbre_couche_3',depth: 12 },
+            { name: 'arbre_couche_4',depth: 14 },
+        ];
+
+        for (const { name, depth } of layerOrder) {
+            const layer = map.createLayer(name, tilesets, 0, 0);
+            if (!layer) continue;
+            layer.setDepth(depth);
+            this.tiledLayers.push(layer);
+        }
+
+        // Bounds caméra + physique
+        this.physics.world.setBounds(0, 0, MAP_W, MAP_H);
+        this.cameras.main.setBounds(0, 0, MAP_W, MAP_H);
+
+        // Spawn joueur au centre si première création, sinon réutiliser
+        const spawnX = MAP_W / 2;
+        const spawnY = MAP_H / 2;
+
+        if (!this.player) {
+            this.player = new Player(this, spawnX, spawnY);
+            this.cameras.main.setZoom(2.5);
+            this.cameras.main.startFollow(this.player.sprite, true, 0.08, 0.08);
+        } else {
+            this.player.sprite.setPosition(spawnX, spawnY);
+        }
+
+    }
+
+    // ─── Map générée (biome sélectionné via portail) ─────────────────────────────
+
+    private buildGeneratedMap (biome: Biome): void
+    {
+        this.destroyCurrentMap();
+
+        this.genMap = new MapGenerator(this, {
             radius: 2400,
             biome,
             seed: gameConfig.seed,
         });
-        this.map.applyBounds();
+        this.genMap.applyBounds();
 
-        if (!this.player) {
-            this.player = new Player(this, this.map.cx, this.map.cy);
-            this.player.sprite.setDepth(10);
-            this.cameras.main.setZoom(2.5);
-            this.cameras.main.startFollow(this.player.sprite, true, 0.08, 0.08);
-        }
+        this.player.sprite.setPosition(this.genMap.cx, this.genMap.cy);
+        this.physics.add.collider(this.player.sprite, this.genMap.walls);
 
-        this.physics.add.collider(this.player.sprite, this.map.walls);
     }
 
+    // ─── Événements ──────────────────────────────────────────────────────────────
+
+    private onBiomeSelect (biome: Biome): void
+    {
+        this.buildGeneratedMap(biome);
+    }
+
+    // ─── Nettoyage ────────────────────────────────────────────────────────────────
+
+    private destroyCurrentMap (): void
+    {
+        // Tiled map
+        this.tiledLayers.forEach(l => l.destroy());
+        this.tiledLayers = [];
+        if (this.tiledMap) {
+            this.tiledMap.destroy();
+            this.tiledMap = null;
+        }
+        // Generated map
+        if (this.genMap) {
+            this.genMap.destroy();
+            this.genMap = null;
+        }
+    }
 }
