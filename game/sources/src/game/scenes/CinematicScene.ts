@@ -96,7 +96,7 @@ export class CinematicScene extends Phaser.Scene
 
     private buildPortrait (
         name:      string,
-        color:     number,
+        _color:     number,
         x:         number,
         y:         number,
         frame?:    string,
