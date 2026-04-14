@@ -63,6 +63,16 @@ export class Preloader extends Scene
         this.load.image('stick_9',  'element/stick/Tree_Dead_Stick_9.png');
         this.load.image('stick_10', 'element/stick/Tree_Dead_Stick_10.png');
         this.load.image('stick_12', 'element/stick/Tree_Dead_Stick_12.png');
+
+        // ── Map Tiled (map1) ─────────────────────────────────────────────────────
+        // Phaser charge le TMX + les TSX du même dossier automatiquement.
+        // Les 4 PNG doivent être copiés dans game/public/assets/map1/
+        // et les chemins dans les .tsx doivent pointer vers ces fichiers locaux.
+        this.load.tilemapTiledJSON('map1', 'map1/map.json');
+        this.load.image('ts_modern',  'map1/Modern_Exteriors_Complete_Tileset.png');
+        this.load.image('ts_terrain', 'map1/1_Terrains_and_Fences_16x16.png');
+        this.load.image('ts_camping', 'map1/11_Camping_16x16.png');
+        this.load.image('ts_ferme',   'map1/0_Complete_Tileset_16x16.png');
     }
 
     create (): void
