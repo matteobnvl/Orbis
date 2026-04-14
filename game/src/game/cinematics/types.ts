@@ -1,33 +1,57 @@
 // ─── Config d'un personnage ───────────────────────────────────────────────────
 
 export interface SpeakerConfig {
-    /** Nom affiché dans la boîte de dialogue. */
     name:      string;
-    /** Couleur du fond du portrait (hex). */
     color:     number;
-    /** Côté de l'écran où le portrait apparaît. */
     position:  'left' | 'right';
-    /** Frame enregistrée dans le TextureManager (ex: 'idle_down_0').
-     *  Si absent : silhouette placeholder colorée. */
     frame?:    string;
-    /** Clé de texture Phaser (défaut : 'papi' si `frame` est fourni). */
     texture?:  string;
+    /** Si true : le portrait démarre hors-écran et n'arrive que via `enter_speaker`. */
+    hidden?:   boolean;
+}
+
+// ─── Quête (payload embarqué dans l'action quest_add) ────────────────────────
+
+export interface QuestPayload {
+    id:          string;
+    title:       string;
+    description: string;
 }
 
 // ─── Étapes du scénario ───────────────────────────────────────────────────────
 
 export interface DialogueStep {
     type:    'dialogue';
-    /** Clé dans `CinematicConfig.speakers`. */
     speaker: string;
     text:    string;
+    /** Déclenche un halo lumineux sur le portrait du speaker pendant cette réplique. */
+    halo?:   boolean;
+}
+
+export interface FlagPayload {
+    key:   string;
+    value: boolean;
 }
 
 export interface ActionStep {
     type:   'action';
-    action: 'portal' | 'absorb' | 'flash_shake';
-    /** Speaker ciblé par l'action (requis pour 'portal' et 'absorb'). */
-    target?: string;
+    action:
+        | 'portal'
+        | 'absorb'
+        | 'flash_shake'
+        | 'pause'           // temps mort automatique
+        | 'enter_speaker'   // fait entrer un personnage hidden en scène
+        | 'exit_speaker'    // expulse brusquement un personnage hors-écran
+        | 'shake_portrait'  // vibration X rapide (colère)
+        | 'bob_portrait'    // léger balancement haut/bas (lecture, réflexion)
+        | 'zoom_speaker'    // recentre et agrandit un portrait (focus dramatique)
+        | 'glitch'          // tremblement + inversion de couleurs (instabilité des mondes)
+        | 'quest_add'       // ajoute une quête et termine la cinématique
+        | 'set_flag';       // positionne un flag gameConfig sans fermer la cinématique
+    target?:   string;       // clé du speaker ciblé
+    duration?: number;       // ms — utilisé par 'pause'
+    quest?:    QuestPayload; // utilisé par 'quest_add'
+    flag?:     FlagPayload;  // utilisé par 'set_flag'
 }
 
 export type CinematicStep = DialogueStep | ActionStep;
@@ -35,8 +59,6 @@ export type CinematicStep = DialogueStep | ActionStep;
 // ─── Config complète d'une cinématique ───────────────────────────────────────
 
 export interface CinematicConfig {
-    /** Dictionnaire des personnages présents dans cette cinématique. */
     speakers: Record<string, SpeakerConfig>;
-    /** Séquence d'étapes à parcourir. */
     steps:    CinematicStep[];
 }

@@ -1,56 +1,52 @@
 import * as Phaser from 'phaser';
-import type { CinematicConfig, CinematicStep, ActionStep } from '../cinematics/types';
+import { EventBus } from '../EventBus';
+import type { CinematicConfig, ActionStep, QuestPayload, FlagPayload } from '../cinematics/types';
 
 // ─── Constantes UI ────────────────────────────────────────────────────────────
 
-const DIALOG_H      = 150;
-const SPRITE_SCALE  = 9;                    // 16×9 = 144 px / 26×9 = 234 px
-const SPRITE_H      = 26 * SPRITE_SCALE;   // hauteur affichée du personnage
-const DIALOG_PAD  = 24;
-const TYPING_MS   = 38;
-const PORTAL_R    = 72;
+const DIALOG_H     = 150;
+const DIALOG_PAD   = 24;
+const TYPING_MS    = 38;
+const PORTAL_R     = 72;
+const SPRITE_SCALE = 9;
+const SPRITE_H     = 26 * SPRITE_SCALE;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 export class CinematicScene extends Phaser.Scene
 {
-    // ── Config reçue au lancement ─────────────────────────────────────────────
     private config!: CinematicConfig;
 
     // ── UI ────────────────────────────────────────────────────────────────────
-    private portraits    = new Map<string, Phaser.GameObjects.Container>();
-    private portalGfx!:  Phaser.GameObjects.Graphics;
-    private dialogBg!:   Phaser.GameObjects.Graphics;
+    private portraits      = new Map<string, Phaser.GameObjects.Container>();
+    private portraitTargetX = new Map<string, number>();
+    private portalGfx!:    Phaser.GameObjects.Graphics;
+    private dialogBg!:     Phaser.GameObjects.Graphics;
     private speakerLabel!: Phaser.GameObjects.Text;
-    private dialogBody!: Phaser.GameObjects.Text;
-    private arrowHint!:  Phaser.GameObjects.Text;
+    private dialogBody!:   Phaser.GameObjects.Text;
+    private arrowHint!:    Phaser.GameObjects.Text;
 
-    // ── Positions clés ────────────────────────────────────────────────────────
-    private portraitY!:  number;
+    // ── Positions ─────────────────────────────────────────────────────────────
+    private portraitY!: number;
 
     // ── Machine à états ───────────────────────────────────────────────────────
-    private step          = 0;
-    private isTyping      = false;
-    private fullText      = '';
-    private charIndex     = 0;
-    private typingTimer:  Phaser.Time.TimerEvent | null = null;
-    private locked        = false;
-
-    // ─────────────────────────────────────────────────────────────────────────
+    private step         = 0;
+    private isTyping     = false;
+    private fullText     = '';
+    private charIndex    = 0;
+    private typingTimer: Phaser.Time.TimerEvent | null = null;
+    private locked       = false;
 
     constructor () { super({ key: 'CinematicScene' }); }
 
-    /**
-     * Phaser appelle `init` avant `create` et lui passe les données transmises
-     * par `scene.launch('CinematicScene', config)`.
-     */
     init (data: CinematicConfig): void
     {
-        this.config   = data;
-        this.step     = 0;
-        this.locked   = false;
+        this.config  = data;
+        this.step    = 0;
+        this.locked  = false;
         this.isTyping = false;
         this.portraits.clear();
+        this.portraitTargetX.clear();
     }
 
     create (): void
@@ -58,24 +54,18 @@ export class CinematicScene extends Phaser.Scene
         const { width: W, height: H } = this.cameras.main;
         this.portraitY = (H - DIALOG_H - DIALOG_PAD * 2) / 2;
 
-        // ── Dimmer ────────────────────────────────────────────────────────────
         this.add.rectangle(0, 0, W, H, 0x000000, 0.6).setOrigin(0, 0).setDepth(0);
 
-        // ── Portraits (un par speaker, positionnés gauche/droite) ─────────────
         this.buildPortraits(W);
 
-        // ── Portail (caché au départ) ─────────────────────────────────────────
         this.portalGfx = this.add.graphics().setDepth(1).setAlpha(0);
         this.drawPortalGraphics(PORTAL_R);
 
-        // ── Boîte de dialogue ─────────────────────────────────────────────────
         this.buildDialogBox(W, H);
 
-        // ── Inputs ────────────────────────────────────────────────────────────
-        this.input.on('pointerdown',         this.handleAdvance, this);
+        this.input.on('pointerdown',             this.handleAdvance, this);
         this.input.keyboard?.on('keydown-SPACE', this.handleAdvance, this);
 
-        // ── Fade-in ───────────────────────────────────────────────────────────
         this.cameras.main.fadeIn(500, 0, 0, 0);
         this.processStep();
     }
@@ -87,18 +77,23 @@ export class CinematicScene extends Phaser.Scene
         const xByPosition = { left: W * 0.18, right: W * 0.82 };
 
         for (const [key, cfg] of Object.entries(this.config.speakers)) {
-            const x       = xByPosition[cfg.position];
-            const portrait = this.buildPortrait(cfg.name, cfg.color, x, this.portraitY, cfg.frame, cfg.texture);
+            const targetX = xByPosition[cfg.position];
+            this.portraitTargetX.set(key, targetX);
+
+            // Les speakers hidden démarrent hors-écran
+            const startX = cfg.hidden
+                ? (cfg.position === 'right' ? W + 160 : -160)
+                : targetX;
+
+            const portrait = this.buildPortrait(
+                cfg.name, cfg.color, startX, this.portraitY, cfg.frame, cfg.texture,
+            );
             portrait.setDepth(2);
+            if (cfg.hidden) portrait.setAlpha(0);
             this.portraits.set(key, portrait);
         }
     }
 
-    /**
-     * Crée un portrait dans un container.
-     * Si `frame` est fourni, affiche le sprite correspondant.
-     * Sinon, affiche une silhouette placeholder colorée.
-     */
     private buildPortrait (
         name:      string,
         color:     number,
@@ -110,15 +105,12 @@ export class CinematicScene extends Phaser.Scene
     {
         const children: Phaser.GameObjects.GameObject[] = [];
 
-        // Sprite (ou point d'ancrage vide si pas d'asset)
         if (frame) {
-            // 16×26 px × SPRITE_SCALE — pixel-perfect, sans fond ni cadre
             const spr = this.add.image(0, 0, textureKey, frame);
             spr.setScale(SPRITE_SCALE);
             children.push(spr);
         }
 
-        // Libellé centré sous les pieds du personnage
         const label = this.add.text(0, SPRITE_H / 2 + 8, name, {
             fontFamily: '"Georgia", serif',
             fontSize:   '13px',
@@ -165,12 +157,8 @@ export class CinematicScene extends Phaser.Scene
         }).setOrigin(1, 1).setDepth(5).setAlpha(0);
 
         this.tweens.add({
-            targets:  this.arrowHint,
-            y:        '-=5',
-            duration: 550,
-            yoyo:     true,
-            repeat:   -1,
-            ease:     'Sine.easeInOut',
+            targets: this.arrowHint, y: '-=5',
+            duration: 550, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
         });
     }
 
@@ -192,12 +180,18 @@ export class CinematicScene extends Phaser.Scene
             const speakerCfg = this.config.speakers[current.speaker];
             this.speakerLabel.setText(speakerCfg?.name ?? current.speaker);
 
-            // Mise en avant du portrait actif
             for (const [key, portrait] of this.portraits) {
-                portrait.setAlpha(key === current.speaker ? 1 : 0.45);
+                // N'affecte que les portraits déjà visibles (alpha > 0)
+                if (portrait.alpha > 0) {
+                    portrait.setAlpha(key === current.speaker ? 1 : 0.45);
+                }
             }
 
+            // Effet halo si demandé sur cette réplique
+            if (current.halo) this.triggerHalo(current.speaker);
+
             this.startTyping(current.text);
+
         } else {
             this.locked = true;
             this.arrowHint.setAlpha(0);
@@ -207,7 +201,7 @@ export class CinematicScene extends Phaser.Scene
         }
     }
 
-    // ─── Effet machine à écrire ───────────────────────────────────────────────
+    // ─── Typing ───────────────────────────────────────────────────────────────
 
     private startTyping (text: string): void
     {
@@ -218,10 +212,8 @@ export class CinematicScene extends Phaser.Scene
         this.dialogBody.setText('');
 
         this.typingTimer = this.time.addEvent({
-            delay:         TYPING_MS,
-            repeat:        text.length - 1,
-            callback:      this.typeNextChar,
-            callbackScope: this,
+            delay: TYPING_MS, repeat: text.length - 1,
+            callback: this.typeNextChar, callbackScope: this,
         });
     }
 
@@ -229,7 +221,6 @@ export class CinematicScene extends Phaser.Scene
     {
         this.charIndex++;
         this.dialogBody.setText(this.fullText.slice(0, this.charIndex));
-
         if (this.charIndex >= this.fullText.length) {
             this.isTyping = false;
             this.arrowHint.setAlpha(1);
@@ -241,38 +232,156 @@ export class CinematicScene extends Phaser.Scene
     private runAction (step: ActionStep): void
     {
         switch (step.action) {
-            case 'portal':      this.actionPortal(step.target);     break;
-            case 'absorb':      this.actionAbsorb(step.target);     break;
-            case 'flash_shake': this.actionFlashShake();            break;
+            case 'portal':         this.actionPortal(step.target);            break;
+            case 'absorb':         this.actionAbsorb(step.target);            break;
+            case 'flash_shake':    this.actionFlashShake();                   break;
+            case 'pause':          this.actionPause(step.duration ?? 1000);   break;
+            case 'enter_speaker':  this.actionEnterSpeaker(step.target);      break;
+            case 'exit_speaker':   this.actionExitSpeaker(step.target);       break;
+            case 'shake_portrait': this.actionShakePortrait(step.target);     break;
+            case 'bob_portrait':   this.actionBobPortrait(step.target);       break;
+            case 'zoom_speaker':   this.actionZoomSpeaker(step.target);       break;
+            case 'glitch':         this.actionGlitch();                       break;
+            case 'quest_add':      this.actionQuestAdd(step.quest);           break;
+            case 'set_flag':       this.actionSetFlag(step.flag);             break;
         }
     }
 
-    private actionPortal (target?: string): void
+    // ── Pause silencieuse ─────────────────────────────────────────────────────
+
+    private actionPause (duration: number): void
     {
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:portal', target);
+        this.time.delayedCall(duration, () => {
+            this.locked = false;
+            this.step++;
+            this.processStep();
+        });
+    }
 
-        // Place le portail sous le portrait ciblé
+    // ── Entrée d'un personnage en scène ───────────────────────────────────────
+
+    private actionEnterSpeaker (target?: string): void
+    {
         const portrait = target ? this.portraits.get(target) : undefined;
-        const px       = portrait ? portrait.x : this.cameras.main.width / 2;
-        const py       = this.portraitY + SPRITE_H / 2 + PORTAL_R * 0.4;
+        if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
 
-        this.portalGfx.setPosition(px, py);
+        const targetX = target ? (this.portraitTargetX.get(target) ?? portrait.x) : portrait.x;
+
+        // Rend le portrait visible avant de le tweener
+        portrait.setAlpha(1);
+
+        // Burst de fumée à l'arrivée
+        this.playEntranceSmoke(targetX, this.portraitY);
+
+        // Glissement avec rebond
+        this.tweens.add({
+            targets:  portrait,
+            x:        targetX,
+            duration: 700,
+            ease:     'Back.easeOut',
+            onComplete: () => {
+                this.locked = false;
+                this.step++;
+                this.processStep();
+            },
+        });
+    }
+
+    /**
+     * Burst de petites particules qui s'éparpillent et s'estompent.
+     * Effet "pop" / fumée à l'apparition d'un personnage.
+     */
+    private playEntranceSmoke (cx: number, cy: number): void
+    {
+        const count  = 10;
+        const colors = [0xaaffaa, 0x88cc88, 0xccffcc, 0x66aa66];
+
+        for (let i = 0; i < count; i++) {
+            const g = this.add.graphics().setDepth(3);
+            const color = colors[i % colors.length];
+            const radius = Phaser.Math.Between(4, 10);
+            g.fillStyle(color, 0.7);
+            g.fillCircle(0, 0, radius);
+            g.setPosition(cx + Phaser.Math.Between(-20, 20), cy + Phaser.Math.Between(-20, 20));
+
+            const angle = (i / count) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.3, 0.3);
+            const dist  = Phaser.Math.Between(30, 80);
+
+            this.tweens.add({
+                targets:  g,
+                x:        g.x + Math.cos(angle) * dist,
+                y:        g.y + Math.sin(angle) * dist,
+                alpha:    0,
+                scaleX:   2.5,
+                scaleY:   2.5,
+                duration: Phaser.Math.Between(450, 750),
+                ease:     'Sine.easeOut',
+                onComplete: () => g.destroy(),
+            });
+        }
+    }
+
+    // ── Halo lumineux sur un portrait ─────────────────────────────────────────
+
+    /**
+     * Émet un cercle de lumière depuis le portrait, qui s'élargit et s'efface.
+     * Non-bloquant : s'exécute en parallèle du typing.
+     */
+    private triggerHalo (speakerKey: string): void
+    {
+        const portrait = this.portraits.get(speakerKey);
+        if (!portrait) return;
+
+        const glow = this.add.graphics().setDepth(1.5);
+        glow.fillStyle(0x88ccff, 0.28);
+        glow.fillCircle(0, 0, 90);
+        glow.setPosition(portrait.x, portrait.y);
 
         this.tweens.add({
-            targets:  this.portalGfx,
-            angle:    360,
-            duration: 2800,
-            repeat:   -1,
-            ease:     'Linear',
+            targets:  glow,
+            scaleX:   2.2,
+            scaleY:   2.2,
+            alpha:    0,
+            duration: 1800,
+            ease:     'Sine.easeOut',
+            onComplete: () => glow.destroy(),
         });
 
+        // Légère pulsation du portrait lui-même
         this.tweens.add({
-            targets:  this.portalGfx,
-            alpha:    1,
-            duration: 700,
-            ease:     'Sine.easeOut',
+            targets:  portrait,
+            scaleX:   1.04,
+            scaleY:   1.04,
+            duration: 350,
+            yoyo:     true,
+            repeat:   1,
+            ease:     'Sine.easeInOut',
+        });
+    }
+
+    // ── Vibration de colère ───────────────────────────────────────────────────
+
+    /**
+     * Secoue le portrait sur l'axe X pour simuler l'énervement.
+     * 8 allers-retours rapides de ±12 px, puis avance automatiquement.
+     */
+    private actionShakePortrait (target?: string): void
+    {
+        const portrait = target ? this.portraits.get(target) : undefined;
+        if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
+
+        const originX = portrait.x;
+
+        this.tweens.add({
+            targets:  portrait,
+            x:        originX + 12,
+            duration: 45,
+            yoyo:     true,
+            repeat:   7,
+            ease:     'Sine.easeInOut',
             onComplete: () => {
-                this.time.delayedCall(300, () => {
+                portrait.x = originX; // remet en place au pixel près
+                this.time.delayedCall(120, () => {
                     this.locked = false;
                     this.step++;
                     this.processStep();
@@ -281,23 +390,213 @@ export class CinematicScene extends Phaser.Scene
         });
     }
 
-    private actionAbsorb (target?: string): void
-    {
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:absorb', target);
+    // ── Expulsion brusque ─────────────────────────────────────────────────────
 
+    /**
+     * Fait sortir le portrait hors-écran en 280 ms (slam), puis déclenche
+     * `endCinematic()` sans attendre de clic — fermeture automatique.
+     */
+    private actionExitSpeaker (target?: string): void
+    {
         const portrait = target ? this.portraits.get(target) : undefined;
-        if (!portrait) {
+        const cfg      = target ? this.config.speakers[target] : undefined;
+
+        if (!portrait || !cfg) {
             this.locked = false;
             this.step++;
             this.processStep();
             return;
         }
 
+        const W         = this.cameras.main.width;
+        const offscreenX = cfg.position === 'right' ? W + 200 : -200;
+
         this.tweens.add({
             targets:  portrait,
-            scaleX:   0,
-            scaleY:   0,
-            angle:    360,
+            x:        offscreenX,
+            duration: 280,
+            ease:     'Cubic.easeIn',
+            onComplete: () => {
+                portrait.setVisible(false);
+                // Avance → step >= scenario.length → endCinematic() automatique
+                this.locked = false;
+                this.step++;
+                this.processStep();
+            },
+        });
+    }
+
+    // ── Balancement de lecture ────────────────────────────────────────────────
+
+    /**
+     * Fait osciller le portrait de haut en bas 3 fois (lecture, réflexion).
+     * Avance automatiquement à la fin.
+     */
+    private actionBobPortrait (target?: string): void
+    {
+        const portrait = target ? this.portraits.get(target) : undefined;
+        if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
+
+        const originY = portrait.y;
+
+        this.tweens.add({
+            targets:  portrait,
+            y:        originY - 10,
+            duration: 280,
+            yoyo:     true,
+            repeat:   3,
+            ease:     'Sine.easeInOut',
+            onComplete: () => {
+                portrait.y = originY;
+                this.time.delayedCall(120, () => {
+                    this.locked = false;
+                    this.step++;
+                    this.processStep();
+                });
+            },
+        });
+    }
+
+    // ── Focus dramatique ──────────────────────────────────────────────────────
+
+    /**
+     * Recentre le portrait d'un speaker et l'agrandit légèrement.
+     * Utilisé pour un "zoom" sur un personnage qui prend de l'importance.
+     */
+    private actionZoomSpeaker (target?: string): void
+    {
+        const portrait = target ? this.portraits.get(target) : undefined;
+        if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
+
+        const centerX = this.cameras.main.width / 2;
+
+        this.tweens.add({
+            targets:  portrait,
+            x:        centerX,
+            scaleX:   1.15,
+            scaleY:   1.15,
+            duration: 600,
+            ease:     'Cubic.easeOut',
+            onComplete: () => {
+                this.locked = false;
+                this.step++;
+                this.processStep();
+            },
+        });
+    }
+
+    // ── Glitch d'instabilité ──────────────────────────────────────────────────
+
+    /**
+     * Simule l'instabilité des mondes : tremblement de caméra + stroboscope
+     * d'inversion de couleurs (rectangle blanc en blend DIFFERENCE).
+     */
+    private actionGlitch (): void
+    {
+        const { width: W, height: H } = this.cameras.main;
+
+        // Tremblement caméra (relayé aussi à la scène Game derrière l'overlay)
+        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:shake');
+        this.cameras.main.shake(500, 0.03);
+
+        // Overlay d'inversion : blanc + blend DIFFERENCE = invert couleurs WebGL
+        const inv = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff)
+            .setDepth(10)
+            .setBlendMode(Phaser.BlendModes.DIFFERENCE)
+            .setAlpha(0);
+
+        // Stroboscope : 4 flashs rapides
+        this.tweens.chain({
+            tweens: [
+                { targets: inv, alpha: 1,   duration: 60 },
+                { targets: inv, alpha: 0,   duration: 60 },
+                { targets: inv, alpha: 0.8, duration: 60 },
+                { targets: inv, alpha: 0,   duration: 80 },
+                { targets: inv, alpha: 0.5, duration: 60 },
+                { targets: inv, alpha: 0,   duration: 120 },
+            ],
+            onComplete: () => {
+                inv.destroy();
+                this.time.delayedCall(250, () => {
+                    this.locked = false;
+                    this.step++;
+                    this.processStep();
+                });
+            },
+        });
+    }
+
+    // ── Ajout de quête ────────────────────────────────────────────────────────
+
+    /**
+     * Émet la quête vers Vue via l'EventBus puis termine la cinématique.
+     */
+    private actionQuestAdd (quest?: QuestPayload): void
+    {
+        if (quest) EventBus.emit('quest:add', quest);
+
+        // Petite pause narrative avant le fade-out final
+        this.time.delayedCall(600, () => {
+            this.locked = false;
+            this.step++;
+            this.processStep(); // → endCinematic()
+        });
+    }
+
+    // ── Flag gameConfig ───────────────────────────────────────────────────────
+
+    /**
+     * Positionne un flag sans fermer la cinématique.
+     * Le flag est transmis via l'EventBus → App.vue → gameConfig.
+     */
+    private actionSetFlag (flag?: FlagPayload): void
+    {
+        if (flag) EventBus.emit('flag:set', flag);
+        this.locked = false;
+        this.step++;
+        this.processStep();
+    }
+
+    // ── Portal ────────────────────────────────────────────────────────────────
+
+    private actionPortal (target?: string): void
+    {
+        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:portal', target);
+
+        const portrait = target ? this.portraits.get(target) : undefined;
+        const px = portrait ? portrait.x : this.cameras.main.width / 2;
+        const py = this.portraitY + SPRITE_H / 2 + PORTAL_R * 0.4;
+
+        this.portalGfx.setPosition(px, py);
+
+        this.tweens.add({
+            targets: this.portalGfx, angle: 360,
+            duration: 2800, repeat: -1, ease: 'Linear',
+        });
+
+        this.tweens.add({
+            targets: this.portalGfx, alpha: 1,
+            duration: 700, ease: 'Sine.easeOut',
+            onComplete: () => {
+                this.time.delayedCall(300, () => {
+                    this.locked = false; this.step++; this.processStep();
+                });
+            },
+        });
+    }
+
+    // ── Absorption ────────────────────────────────────────────────────────────
+
+    private actionAbsorb (target?: string): void
+    {
+        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:absorb', target);
+
+        const portrait = target ? this.portraits.get(target) : undefined;
+        if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
+
+        this.tweens.add({
+            targets:  portrait,
+            scaleX: 0, scaleY: 0, angle: 360,
             y:        this.portalGfx.y,
             alpha:    0,
             duration: 1100,
@@ -305,52 +604,43 @@ export class CinematicScene extends Phaser.Scene
             onComplete: () => {
                 portrait.setVisible(false);
                 this.time.delayedCall(350, () => {
-                    this.locked = false;
-                    this.step++;
-                    this.processStep();
+                    this.locked = false; this.step++; this.processStep();
                 });
             },
         });
     }
 
+    // ── Flash + shake ─────────────────────────────────────────────────────────
+
     private actionFlashShake (): void
     {
         (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:shake');
-
         this.cameras.main.flash(280, 255, 255, 255);
         this.cameras.main.shake(520, 0.014);
-
         this.time.delayedCall(900, () => {
-            this.locked = false;
-            this.step++;
-            this.processStep();
+            this.locked = false; this.step++; this.processStep();
         });
     }
 
-    // ─── Dessin du portail ────────────────────────────────────────────────────
+    // ── Portail graphique ─────────────────────────────────────────────────────
 
     private drawPortalGraphics (r: number): void
     {
         this.portalGfx.clear();
-
-        const halos = [
-            { r: r + 24, alpha: 0.08 },
-            { r: r + 14, alpha: 0.14 },
-            { r: r +  5, alpha: 0.22 },
-        ];
-        for (const h of halos) {
-            this.portalGfx.fillStyle(0x6600ff, h.alpha);
-            this.portalGfx.fillCircle(0, 0, h.r);
+        for (const { radius, alpha } of [
+            { radius: r + 24, alpha: 0.08 },
+            { radius: r + 14, alpha: 0.14 },
+            { radius: r +  5, alpha: 0.22 },
+        ]) {
+            this.portalGfx.fillStyle(0x6600ff, alpha);
+            this.portalGfx.fillCircle(0, 0, radius);
         }
-
         this.portalGfx.fillStyle(0x110022, 0.9);
         this.portalGfx.fillCircle(0, 0, r * 0.72);
-
         this.portalGfx.lineStyle(6, 0xaa44ff, 1);
         this.portalGfx.strokeCircle(0, 0, r);
         this.portalGfx.lineStyle(2, 0xdd99ff, 0.6);
         this.portalGfx.strokeCircle(0, 0, r * 0.74);
-
         for (let i = 0; i < 6; i++) {
             const a = (i / 6) * Math.PI * 2;
             this.portalGfx.lineStyle(1, 0x9955ff, 0.4);
@@ -383,14 +673,12 @@ export class CinematicScene extends Phaser.Scene
     {
         this.locked = true;
 
-        const targets = [
-            this.dialogBg, this.speakerLabel, this.dialogBody,
-            this.arrowHint, this.portalGfx,
-            ...this.portraits.values(),
-        ];
-
         this.tweens.add({
-            targets,
+            targets: [
+                this.dialogBg, this.speakerLabel, this.dialogBody,
+                this.arrowHint, this.portalGfx,
+                ...this.portraits.values(),
+            ],
             alpha:    0,
             duration: 700,
             ease:     'Sine.easeIn',
