@@ -12,6 +12,7 @@ export class Preloader extends Scene
     {
         this.load.setPath('assets');
         this.load.image(PapiConfig.texture, PapiConfig.path);
+        this.load.image('marie', 'characters/Marie.png');
 
         // ── Tiles de sol ─────────────────────────────────────────────────────────
         this.load.image('tile_grass',    'map/grass/grass.png');
@@ -96,9 +97,26 @@ export class Preloader extends Scene
 
     private registerFrames (): void
     {
-        const tex = this.textures.get(PapiConfig.texture);
         const { frameWidth: fw, frameHeight: fh, idleY, runY, framesPerDir, dirs } = PapiConfig;
 
+        // Papi
+        this.registerCharacterFrames(PapiConfig.texture, fw, fh, idleY, runY, framesPerDir, dirs);
+
+        // Marie — même format de spritesheet (896×640, 16×26 par frame)
+        this.registerCharacterFrames('marie', fw, fh, idleY, runY, framesPerDir, dirs);
+    }
+
+    private registerCharacterFrames (
+        textureKey:   string,
+        fw:           number,
+        fh:           number,
+        idleY:        number,
+        runY:         number,
+        framesPerDir: number,
+        dirs:         ReadonlyArray<{ key: string; start: number }>,
+    ): void
+    {
+        const tex = this.textures.get(textureKey);
         for (const { key, start } of dirs) {
             for (let i = 0; i < framesPerDir; i++) {
                 const x = (start + i) * fw;

@@ -3,35 +3,38 @@ import { ref, watch, onMounted, onUnmounted } from 'vue';
 import PhaserGame from './PhaserGame.vue';
 import AuthModal from './components/AuthModal.vue';
 import WorldSelectModal from './components/WorldSelectModal.vue';
+import QuestHUD from './components/QuestHUD.vue';
 import { useAuth } from './composables/useAuth';
-import { useGame } from './composables/useGame';
+import { useGameState } from './composables/useGameState';
 import { EventBus } from './game/EventBus';
-import { gameConfig } from './game/gameConfig';
 
-const { user, logout }                                    = useAuth();
-const { circle, checking, fetchCircle, ensureCircle }     = useGame();
+const { user, logout }                                              = useAuth();
+const { gameState, gsChecking, fetchGameState, createGameState }    = useGameState();
 const showModal       = ref(false);
 const playing         = ref(false);
 const showWorldSelect = ref(false);
 const loadingGame     = ref(false);
 const gameError       = ref<string | null>(null);
 
-watch(user, (u) => { if (u) fetchCircle(); }, { immediate: true });
+watch(user, (u) => { if (u) fetchGameState(); }, { immediate: true });
 
-async function startPlaying(): Promise<void> {
+/** Nouvelle partie : crée un game state et lance le jeu. */
+async function startNewGame(): Promise<void> {
   loadingGame.value = true;
   gameError.value   = null;
   try {
-    const c = await ensureCircle();
-    // Injecte le seed et le resource_type dans la config partagée avec Phaser
-    gameConfig.seed         = c.seed;
-    gameConfig.resourceType = c.resource_type;
+    await createGameState();
     playing.value = true;
   } catch (e) {
     gameError.value = e instanceof Error ? e.message : 'Erreur inconnue';
   } finally {
     loadingGame.value = false;
   }
+}
+
+/** Partie existante : reprend directement. */
+function continueGame(): void {
+  playing.value = true;
 }
 
 function onPortalEnter (): void { showWorldSelect.value = true; }
@@ -43,19 +46,6 @@ function closeWorldSelect (): void {
 onMounted(()   => EventBus.on('portal-enter', onPortalEnter));
 onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 
-// ── Ressources ───────────────────────────────────────────────────────────────
-const RESOURCE_META: Record<string, { label: string; role: string; icon: string; color: string; glow: string }> = {
-  rune:       { label: 'Rune',       role: 'Défense',       icon: '🔷', color: '#7ab8d8', glow: 'rgba(122,184,216,0.35)' },
-  lueur:      { label: 'Lueur',      role: 'Soin',          icon: '🌟', color: '#a8e890', glow: 'rgba(168,232,144,0.35)' },
-  eclat:      { label: 'Éclat',      role: 'Énergie',       icon: '💠', color: '#88c8f8', glow: 'rgba(136,200,248,0.35)' },
-  obsidienne: { label: 'Obsidienne', role: 'Outils',        icon: '🖤', color: '#c87840', glow: 'rgba(200,120,64,0.35)'  },
-  ether:      { label: 'Éther',      role: 'Potions rares', icon: '🌀', color: '#c0a8f8', glow: 'rgba(192,168,248,0.35)' },
-};
-
-function resourceMeta(type: string) {
-  return RESOURCE_META[type] ?? RESOURCE_META.stone;
-}
-
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 }
@@ -64,6 +54,7 @@ function formatDate(iso: string) {
 <template>
   <div class="layout">
     <PhaserGame v-if="playing" />
+    <QuestHUD v-if="playing && gameState" :game-state="gameState.data" />
 
     <div v-if="!playing" class="overlay">
       <header class="nav">
@@ -86,33 +77,30 @@ function formatDate(iso: string) {
         </div>
 
         <!-- Vérification en cours -->
-        <div v-else-if="checking" class="hero-actions">
+        <div v-else-if="gsChecking" class="hero-actions">
           <div class="card card--loading">
             <div class="card-spinner" />
-            <p class="card-loading-text">Chargement de ton monde…</p>
+            <p class="card-loading-text">Chargement de ton aventure…</p>
           </div>
         </div>
 
-        <!-- Partie existante → grosse card -->
-        <div v-else-if="circle" class="hero-actions">
-          <div class="card" :style="{ '--glow': resourceMeta(circle.resource_type).glow, '--accent': resourceMeta(circle.resource_type).color }">
+        <!-- Partie existante → reprendre -->
+        <div v-else-if="gameState" class="hero-actions">
+          <div class="card" style="--glow: rgba(160,120,255,0.3); --accent: #a078ff">
             <div class="card-orb">
-              <span class="card-orb-icon">{{ resourceMeta(circle.resource_type).icon }}</span>
+              <span class="card-orb-icon">🌀</span>
             </div>
             <div class="card-body">
-              <p class="card-label">Ton cercle</p>
+              <p class="card-label">Ton aventure</p>
               <h2 class="card-title">{{ user.username ?? user.email }}</h2>
-              <div class="card-resource">
-                <span class="resource-badge">
-                  {{ resourceMeta(circle.resource_type).icon }}
-                  {{ resourceMeta(circle.resource_type).label }}
-                </span>
-                <span class="resource-role">{{ resourceMeta(circle.resource_type).role }}</span>
-              </div>
-              <p class="card-date">Créé le {{ formatDate(circle.created_at) }}</p>
+              <p class="card-desc" style="color: rgba(255,255,255,0.55)">
+                Chapitre {{ gameState.data.chapter }} ·
+                {{ gameState.data.quests.filter(q => q.status === 'completed').length }} quête(s) terminée(s)
+              </p>
+              <p class="card-date">Dernière sauvegarde : {{ formatDate(gameState.updatedAt) }}</p>
             </div>
-            <button class="card-btn" :disabled="loadingGame" @click="startPlaying">
-              {{ loadingGame ? 'Chargement…' : 'Continuer l\'aventure' }}
+            <button class="card-btn" :disabled="loadingGame" @click="continueGame">
+              Continuer l'aventure
             </button>
             <p v-if="gameError" class="game-error">{{ gameError }}</p>
           </div>
@@ -128,11 +116,11 @@ function formatDate(iso: string) {
               <p class="card-label">Nouvelle aventure</p>
               <h2 class="card-title">Commencer l'aventure des cercles</h2>
               <p class="card-desc">
-                Un cercle unique te sera attribué avec sa propre ressource.
-                Explore, farm et retrouve ta dulcinée.
+                Pars à la recherche de ta dulcinée à travers des mondes mystérieux.
+                Explore, forge des alliances et maîtrise les portails anciens.
               </p>
             </div>
-            <button class="card-btn card-btn--new" :disabled="loadingGame" @click="startPlaying">
+            <button class="card-btn card-btn--new" :disabled="loadingGame" @click="startNewGame">
               {{ loadingGame ? 'Création du monde…' : 'Commencer l\'aventure' }}
             </button>
             <p v-if="gameError" class="game-error">{{ gameError }}</p>
@@ -312,25 +300,6 @@ function formatDate(iso: string) {
   color: #fff;
   margin: 0;
   line-height: 1.2;
-}
-.card-resource {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-top: 0.25rem;
-}
-.resource-badge {
-  background: rgba(255,255,255,0.08);
-  border: 1px solid rgba(255,255,255,0.15);
-  border-radius: 999px;
-  padding: 0.25rem 0.75rem;
-  font-size: 0.8rem;
-  color: var(--accent);
-  font-weight: 600;
-}
-.resource-role {
-  font-size: 0.78rem;
-  color: rgba(255,255,255,0.4);
 }
 .card-date {
   font-size: 0.75rem;

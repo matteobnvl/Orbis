@@ -1,10 +1,11 @@
-import { Scene }        from 'phaser';
-import * as Phaser      from 'phaser';
-import { EventBus }     from '../EventBus';
-import { Player }       from '../classes/Player';
-import { MapGenerator } from '../classes/MapGenerator';
-import { Biome }        from '../constants/biomes';
-import { gameConfig }   from '../gameConfig';
+import { Scene }             from 'phaser';
+import * as Phaser           from 'phaser';
+import { EventBus }          from '../EventBus';
+import { Player }            from '../classes/Player';
+import { MapGenerator }      from '../classes/MapGenerator';
+import { Biome }             from '../constants/biomes';
+import { gameConfig }        from '../gameConfig';
+import { INTRO_CINEMATIC }   from '../cinematics/intro';
 
 // Taille de la map Tiled : 100×100 tiles de 16px
 const MAP_W = 100 * 16;
@@ -36,7 +37,7 @@ export class Game extends Scene
         // ── Cinématique d'introduction ────────────────────────────────────────
         this.player.freeze();
         this.listenCinematicEvents();
-        this.scene.launch('CinematicScene');
+        this.scene.launch('CinematicScene', INTRO_CINEMATIC);
 
         EventBus.on('biome-select', this.onBiomeSelect, this);
         EventBus.emit('current-scene-ready', this);
@@ -67,9 +68,10 @@ export class Game extends Scene
             this.cameras.main.shake(520, 0.014);
         });
 
-        // Fin de cinématique : rend le contrôle au joueur
+        // Fin de cinématique : rend le contrôle au joueur + notifie Vue
         this.events.once('cinematic:end', () => {
             this.player.unfreeze();
+            EventBus.emit('cinematic:end');   // ← relai vers le QuestHUD Vue
         });
     }
 

@@ -3,13 +3,14 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Circle } from './circle.entity';
+import { GameState } from './game-state.entity';
 import { GameService } from './game.service';
 import { GameController } from './game.controller';
 import { JwtGuard } from '../common/guards/jwt.guard';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Circle]),
+    TypeOrmModule.forFeature([Circle, GameState]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
