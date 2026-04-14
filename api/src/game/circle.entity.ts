@@ -9,11 +9,11 @@ import {
 import { User } from '../users/user.entity';
 
 export enum ResourceType {
-  STONE = 'stone',
-  WOOD = 'wood',
-  WATER = 'water',
-  CRYSTAL = 'crystal',
-  METAL = 'metal',
+  RUNE       = 'rune',
+  LUEUR      = 'lueur',
+  ECLAT      = 'eclat',
+  OBSIDIENNE = 'obsidienne',
+  ETHER      = 'ether',
 }
 
 @Entity('circles')

@@ -1,27 +1,64 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import PhaserGame from './PhaserGame.vue';
 import AuthModal from './components/AuthModal.vue';
 import WorldSelectModal from './components/WorldSelectModal.vue';
 import { useAuth } from './composables/useAuth';
+import { useGame } from './composables/useGame';
 import { EventBus } from './game/EventBus';
+import { gameConfig } from './game/gameConfig';
 
-const { user, logout } = useAuth();
+const { user, logout }                                    = useAuth();
+const { circle, checking, fetchCircle, ensureCircle }     = useGame();
 const showModal       = ref(false);
 const playing         = ref(false);
 const showWorldSelect = ref(false);
+const loadingGame     = ref(false);
+const gameError       = ref<string | null>(null);
 
-function onPortalEnter (): void {
-    showWorldSelect.value = true;
+watch(user, (u) => { if (u) fetchCircle(); }, { immediate: true });
+
+async function startPlaying(): Promise<void> {
+  loadingGame.value = true;
+  gameError.value   = null;
+  try {
+    const c = await ensureCircle();
+    // Injecte le seed et le resource_type dans la config partagée avec Phaser
+    gameConfig.seed         = c.seed;
+    gameConfig.resourceType = c.resource_type;
+    playing.value = true;
+  } catch (e) {
+    gameError.value = e instanceof Error ? e.message : 'Erreur inconnue';
+  } finally {
+    loadingGame.value = false;
+  }
 }
 
+function onPortalEnter (): void { showWorldSelect.value = true; }
 function closeWorldSelect (): void {
-    showWorldSelect.value = false;
-    EventBus.emit('portal-leave');
+  showWorldSelect.value = false;
+  EventBus.emit('portal-leave');
 }
 
 onMounted(()   => EventBus.on('portal-enter', onPortalEnter));
 onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
+
+// ── Ressources ───────────────────────────────────────────────────────────────
+const RESOURCE_META: Record<string, { label: string; role: string; icon: string; color: string; glow: string }> = {
+  rune:       { label: 'Rune',       role: 'Défense',       icon: '🔷', color: '#7ab8d8', glow: 'rgba(122,184,216,0.35)' },
+  lueur:      { label: 'Lueur',      role: 'Soin',          icon: '🌟', color: '#a8e890', glow: 'rgba(168,232,144,0.35)' },
+  eclat:      { label: 'Éclat',      role: 'Énergie',       icon: '💠', color: '#88c8f8', glow: 'rgba(136,200,248,0.35)' },
+  obsidienne: { label: 'Obsidienne', role: 'Outils',        icon: '🖤', color: '#c87840', glow: 'rgba(200,120,64,0.35)'  },
+  ether:      { label: 'Éther',      role: 'Potions rares', icon: '🌀', color: '#c0a8f8', glow: 'rgba(192,168,248,0.35)' },
+};
+
+function resourceMeta(type: string) {
+  return RESOURCE_META[type] ?? RESOURCE_META.stone;
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+}
 </script>
 
 <template>
@@ -43,12 +80,63 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
         <h1 class="title">Orbis</h1>
         <p class="tagline">Un monde à explorer, des adversaires à affronter.</p>
 
-        <div v-if="user" class="hero-actions">
-          <p class="welcome">Bienvenue, {{ user.username ?? user.email }} 👋</p>
-          <button class="btn-primary" @click="playing = true">Jouer</button>
-        </div>
-        <div v-else class="hero-actions">
+        <!-- Non connecté -->
+        <div v-if="!user" class="hero-actions">
           <button class="btn-primary" @click="showModal = true">Commencer</button>
+        </div>
+
+        <!-- Vérification en cours -->
+        <div v-else-if="checking" class="hero-actions">
+          <div class="card card--loading">
+            <div class="card-spinner" />
+            <p class="card-loading-text">Chargement de ton monde…</p>
+          </div>
+        </div>
+
+        <!-- Partie existante → grosse card -->
+        <div v-else-if="circle" class="hero-actions">
+          <div class="card" :style="{ '--glow': resourceMeta(circle.resource_type).glow, '--accent': resourceMeta(circle.resource_type).color }">
+            <div class="card-orb">
+              <span class="card-orb-icon">{{ resourceMeta(circle.resource_type).icon }}</span>
+            </div>
+            <div class="card-body">
+              <p class="card-label">Ton cercle</p>
+              <h2 class="card-title">{{ user.username ?? user.email }}</h2>
+              <div class="card-resource">
+                <span class="resource-badge">
+                  {{ resourceMeta(circle.resource_type).icon }}
+                  {{ resourceMeta(circle.resource_type).label }}
+                </span>
+                <span class="resource-role">{{ resourceMeta(circle.resource_type).role }}</span>
+              </div>
+              <p class="card-date">Créé le {{ formatDate(circle.created_at) }}</p>
+            </div>
+            <button class="card-btn" :disabled="loadingGame" @click="startPlaying">
+              {{ loadingGame ? 'Chargement…' : 'Continuer l\'aventure' }}
+            </button>
+            <p v-if="gameError" class="game-error">{{ gameError }}</p>
+          </div>
+        </div>
+
+        <!-- Pas encore de partie -->
+        <div v-else class="hero-actions">
+          <div class="card card--new">
+            <div class="card-orb card-orb--empty">
+              <span class="card-orb-icon">✨</span>
+            </div>
+            <div class="card-body">
+              <p class="card-label">Nouvelle aventure</p>
+              <h2 class="card-title">Commencer l'aventure des cercles</h2>
+              <p class="card-desc">
+                Un cercle unique te sera attribué avec sa propre ressource.
+                Explore, farm et retrouve ta dulcinée.
+              </p>
+            </div>
+            <button class="card-btn card-btn--new" :disabled="loadingGame" @click="startPlaying">
+              {{ loadingGame ? 'Création du monde…' : 'Commencer l\'aventure' }}
+            </button>
+            <p v-if="gameError" class="game-error">{{ gameError }}</p>
+          </div>
         </div>
       </main>
     </div>
@@ -74,11 +162,7 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   flex-direction: column;
   pointer-events: none;
 }
-
-/* Tous les éléments interactifs récupèrent le pointer-events */
-.overlay * {
-  pointer-events: auto;
-}
+.overlay * { pointer-events: auto; }
 
 /* ── Nav ── */
 .nav {
@@ -87,7 +171,6 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   justify-content: space-between;
   padding: 1.5rem 2.5rem;
 }
-
 .brand {
   font-size: 1.1rem;
   font-weight: 800;
@@ -95,17 +178,8 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   color: #fff;
   opacity: 0.9;
 }
-
-.user-info {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.user-email {
-  color: rgba(255,255,255,0.6);
-  font-size: 0.875rem;
-}
+.user-info { display: flex; align-items: center; gap: 1rem; }
+.user-email { color: rgba(255,255,255,0.6); font-size: 0.875rem; }
 
 .btn-ghost {
   background: rgba(255,255,255,0.08);
@@ -134,7 +208,6 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   padding: 2rem;
   gap: 0.75rem;
 }
-
 .eyebrow {
   font-size: 0.8rem;
   letter-spacing: 0.2em;
@@ -142,7 +215,6 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   color: rgba(255,255,255,0.45);
   margin: 0;
 }
-
 .title {
   font-size: clamp(4rem, 10vw, 8rem);
   font-weight: 900;
@@ -154,28 +226,158 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
-
 .tagline {
   font-size: clamp(1rem, 2vw, 1.25rem);
   color: rgba(255,255,255,0.55);
   margin: 0.25rem 0 0;
   max-width: 480px;
 }
-
 .hero-actions {
   margin-top: 1.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
 }
 
-.welcome {
-  color: rgba(255,255,255,0.6);
-  font-size: 0.9rem;
+/* ── Card ── */
+.card {
+  --glow: rgba(110,168,254,0.3);
+  --accent: #6ea8fe;
+
+  position: relative;
+  width: min(420px, 90vw);
+  background: rgba(10, 14, 26, 0.75);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 0 60px var(--glow), 0 8px 32px rgba(0,0,0,0.5);
+  transition: box-shadow 0.4s;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  border: 1px solid var(--accent);
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+.card--new { --glow: rgba(255,255,255,0.1); --accent: rgba(255,255,255,0.4); }
+.card--loading {
+  --glow: rgba(110,168,254,0.1);
+  gap: 0.75rem;
+  padding: 2.5rem 2rem;
+}
+
+/* Orbe */
+.card-orb {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--accent) 60%, white), var(--accent));
+  box-shadow: 0 0 32px var(--glow), 0 0 8px var(--glow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  animation: pulse-orb 3s ease-in-out infinite;
+}
+.card-orb--empty {
+  background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.2), rgba(255,255,255,0.06));
+  box-shadow: 0 0 24px rgba(255,255,255,0.1);
+}
+@keyframes pulse-orb {
+  0%, 100% { transform: scale(1);    box-shadow: 0 0 32px var(--glow); }
+  50%       { transform: scale(1.06); box-shadow: 0 0 48px var(--glow); }
+}
+
+/* Contenu */
+.card-body { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; width: 100%; }
+.card-label {
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.35);
   margin: 0;
 }
+.card-title {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #fff;
+  margin: 0;
+  line-height: 1.2;
+}
+.card-resource {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+.resource-badge {
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+.resource-role {
+  font-size: 0.78rem;
+  color: rgba(255,255,255,0.4);
+}
+.card-date {
+  font-size: 0.75rem;
+  color: rgba(255,255,255,0.3);
+  margin: 0.25rem 0 0;
+}
+.card-desc {
+  font-size: 0.85rem;
+  color: rgba(255,255,255,0.45);
+  margin: 0.25rem 0 0;
+  line-height: 1.5;
+  max-width: 300px;
+}
 
+/* Bouton card */
+.card-btn {
+  width: 100%;
+  background: var(--accent);
+  color: #0a0e1a;
+  border: none;
+  border-radius: 12px;
+  padding: 0.875rem 1.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.15s;
+}
+.card-btn:hover  { opacity: 0.88; transform: translateY(-1px); }
+.card-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.card-btn--new {
+  background: #fff;
+  color: #0a0e1a;
+}
+
+/* Spinner */
+.card-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgba(255,255,255,0.1);
+  border-top-color: #6ea8fe;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.card-loading-text { color: rgba(255,255,255,0.4); font-size: 0.85rem; margin: 0; }
+
+/* Bouton non connecté */
 .btn-primary {
   background: #fff;
   color: #0a0e1a;
@@ -187,8 +389,11 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
   cursor: pointer;
   transition: opacity 0.2s, transform 0.15s;
 }
-.btn-primary:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
+.btn-primary:hover  { opacity: 0.9; transform: translateY(-1px); }
+
+.game-error {
+  color: #ff6b6b;
+  font-size: 0.82rem;
+  margin: 0;
 }
 </style>
