@@ -7,9 +7,10 @@ import QuestHUD from './components/QuestHUD.vue';
 import { useAuth } from './composables/useAuth';
 import { useGameState } from './composables/useGameState';
 import { EventBus } from './game/EventBus';
+import { gameConfig } from './game/gameConfig';
 
-const { user, logout }                                              = useAuth();
-const { gameState, gsChecking, fetchGameState, createGameState }    = useGameState();
+const { user, logout }                                                           = useAuth();
+const { gameState, gsChecking, fetchGameState, createGameState, updateGameState } = useGameState();
 const showModal       = ref(false);
 const playing         = ref(false);
 const showWorldSelect = ref(false);
@@ -17,6 +18,13 @@ const loadingGame     = ref(false);
 const gameError       = ref<string | null>(null);
 
 watch(user, (u) => { if (u) fetchGameState(); }, { immediate: true });
+
+// Synchronise les flags vers Phaser à chaque mise à jour du game state
+watch(gameState, (gs) => {
+  if (!gs) return;
+  gameConfig.flags     = { ...gs.data.flags };
+  // gameConfig.inventory = [...gs.data.inventory]; // à activer quand l'inventaire sera ajouté
+}, { deep: true, immediate: true });
 
 /** Nouvelle partie : crée un game state et lance le jeu. */
 async function startNewGame(): Promise<void> {
@@ -45,6 +53,36 @@ function closeWorldSelect (): void {
 
 onMounted(()   => EventBus.on('portal-enter',  onPortalEnter));
 onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
+// ── Quête ajoutée en fin de cinématique ──────────────────────────────────────
+import type { QuestPayload, FlagPayload } from './game/cinematics/types';
+
+function onFlagSet (flag: FlagPayload): void {
+  gameConfig.flags = { ...gameConfig.flags, [flag.key]: flag.value };
+}
+
+async function onQuestAdd (quest: QuestPayload): Promise<void> {
+  if (!gameState.value) return;
+  const current = gameState.value.data;
+  // Marque la quête active précédente comme terminée
+  const updatedQuests = current.quests.map(q =>
+    q.status === 'active' ? { ...q, status: 'completed' as const, completedAt: new Date().toISOString() } : q,
+  );
+  await updateGameState({
+    currentQuestId: quest.id,
+    quests: [...updatedQuests, { ...quest, status: 'active', startedAt: new Date().toISOString() }],
+  });
+}
+
+onMounted(() => {
+  EventBus.on('portal-enter', onPortalEnter);
+  EventBus.on('quest:add',    onQuestAdd);
+  EventBus.on('flag:set',     onFlagSet);
+});
+onUnmounted(() => {
+  EventBus.off('portal-enter', onPortalEnter);
+  EventBus.off('quest:add',    onQuestAdd);
+  EventBus.off('flag:set',     onFlagSet);
+});
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });

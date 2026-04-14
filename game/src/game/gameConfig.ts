@@ -1,10 +1,21 @@
 /**
  * Configuration partagée entre Vue (App.vue) et Phaser (Game.ts).
- * Rempli par App.vue avant le lancement du jeu.
+ * Rempli / mis à jour par App.vue à chaque changement de gameState.
  */
 export const gameConfig = {
-    /** Seed du cercle récupérée depuis l'API (/game/me ou /game/start). */
-    seed: 0,
-    /** Type de ressource du cercle (pour mapper vers un biome ultérieurement). */
+    seed:         0,
     resourceType: 'stone' as string,
+
+    /**
+     * Flags booléens du game state (ex: `quest_book_found`, `druid_met`).
+     * Synchronisé depuis App.vue dès que gameState change.
+     */
+    flags: {} as Record<string, boolean>,
+
+    /**
+     * Inventaire du joueur — liste d'item IDs.
+     * Synchronisé depuis App.vue dès que gameState change.
+     * (Sera alimenté quand le système d'inventaire sera implémenté.)
+     */
+    inventory: [] as string[],
 };
