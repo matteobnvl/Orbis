@@ -13,6 +13,7 @@ export class Preloader extends Scene
         this.load.setPath('assets');
         this.load.image(PapiConfig.texture, PapiConfig.path);
         this.load.image('marie', 'characters/Marie.png');
+        this.load.image('druid', 'characters/Druid.png');
 
         // ── Tiles de sol ─────────────────────────────────────────────────────────
         this.load.image('tile_grass',    'map/grass/grass.png');
@@ -102,8 +103,9 @@ export class Preloader extends Scene
         // Papi
         this.registerCharacterFrames(PapiConfig.texture, fw, fh, idleY, runY, framesPerDir, dirs);
 
-        // Marie — même format de spritesheet (896×640, 16×26 par frame)
+        // Marie & Druid — même format de spritesheet (896×640, 16×26 par frame)
         this.registerCharacterFrames('marie', fw, fh, idleY, runY, framesPerDir, dirs);
+        this.registerCharacterFrames('druid', fw, fh, idleY, runY, framesPerDir, dirs);
     }
 
     private registerCharacterFrames (

@@ -1,11 +1,12 @@
-import { Scene }             from 'phaser';
-import * as Phaser           from 'phaser';
-import { EventBus }          from '../EventBus';
-import { Player }            from '../classes/Player';
-import { MapGenerator }      from '../classes/MapGenerator';
-import { Biome }             from '../constants/biomes';
-import { gameConfig }        from '../gameConfig';
-import { INTRO_CINEMATIC }   from '../cinematics/intro';
+import { Scene }                    from 'phaser';
+import * as Phaser                  from 'phaser';
+import { EventBus }                 from '../EventBus';
+import { Player }                   from '../classes/Player';
+import { MapGenerator }             from '../classes/MapGenerator';
+import { Biome }                    from '../constants/biomes';
+import { gameConfig }               from '../gameConfig';
+import { DRUIDE_ANGRY_CINEMATIC }   from '../cinematics/druide-angry';
+import type { CinematicConfig }     from '../cinematics/types';
 
 // Taille de la map Tiled : 100×100 tiles de 16px
 const MAP_W = 100 * 16;
@@ -49,6 +50,40 @@ export class Game extends Scene
     }
 
     // ─── Cinématique ──────────────────────────────────────────────────────────
+
+    /**
+     * Décide quelle cinématique lancer lors d'une interaction avec le Druide.
+     *
+     * Conditions (priorité décroissante) :
+     *   1. Le joueur a le livre  → TODO cinématique "avec le livre" (à implémenter)
+     *   2. Sinon                 → cinématique "Druide grognon"
+     *
+     * Appelée depuis une zone de déclenchement NPC (overlap, EventBus, etc.)
+     * quand le Druide sera placé sur la map.
+     */
+    checkQuestProgress (): void
+    {
+        const hasBook = gameConfig.flags['quest_book_found'] === true
+                     || gameConfig.inventory.includes('sacred_book');
+
+        if (hasBook) {
+            // TODO : cinématique "Le Druide reçoit le livre"
+            // this.launchCinematic(DRUIDE_WITH_BOOK_CINEMATIC);
+        } else {
+            this.launchCinematic(DRUIDE_ANGRY_CINEMATIC);
+        }
+    }
+
+    /**
+     * Méthode générique : gèle le joueur, branche les events, lance la cinématique.
+     * Utiliser à la place d'un appel direct à `scene.launch`.
+     */
+    private launchCinematic (config: CinematicConfig): void
+    {
+        this.player.freeze();
+        this.listenCinematicEvents();
+        this.scene.launch('CinematicScene', config);
+    }
 
     /** Branche les événements émis par CinematicScene vers cette scène. */
     private listenCinematicEvents (): void
