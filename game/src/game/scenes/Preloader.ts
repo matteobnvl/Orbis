@@ -13,6 +13,7 @@ export class Preloader extends Scene
         this.load.setPath('assets');
         this.load.image(PapiConfig.texture, PapiConfig.path);
         this.load.image('marie', 'characters/Marie.png');
+        this.load.image('druid', 'characters/druid.png');
 
         // ── Tiles de sol ─────────────────────────────────────────────────────────
         this.load.image('tile_grass',    'map/grass/grass.png');
@@ -65,15 +66,17 @@ export class Preloader extends Scene
         this.load.image('stick_10', 'element/stick/Tree_Dead_Stick_10.png');
         this.load.image('stick_12', 'element/stick/Tree_Dead_Stick_12.png');
 
-        // ── Map Tiled (map1) ─────────────────────────────────────────────────────
+        // ── Map Tiled (map principale) ─────────────────────────────────────────────────────
         // Phaser charge le TMX + les TSX du même dossier automatiquement.
-        // Les 4 PNG doivent être copiés dans game/public/assets/map1/
+        // Les 4 PNG doivent être copiés dans game/public/assets/map-principale/
         // et les chemins dans les .tsx doivent pointer vers ces fichiers locaux.
-        this.load.tilemapTiledJSON('map1', 'map1/map.json');
-        this.load.image('ts_modern',  'map1/Modern_Exteriors_Complete_Tileset.png');
-        this.load.image('ts_terrain', 'map1/1_Terrains_and_Fences_16x16.png');
-        this.load.image('ts_camping', 'map1/11_Camping_16x16.png');
-        this.load.image('ts_ferme',   'map1/0_Complete_Tileset_16x16.png');
+        this.load.tilemapTiledJSON('map-principale',    'maps/map-principale/map.json');
+        this.load.tilemapTiledJSON('map-chemin-druid',  'maps/map-chemin-druid/chemin_druid.json');
+        this.load.tilemapTiledJSON('map-druid',         'maps/map-druid/druid.json');
+        this.load.image('ts_modern',  'maps/tilesset/Modern_Exteriors_Complete_Tileset.png');
+        this.load.image('ts_terrain', 'maps/tilesset/1_Terrains_and_Fences_16x16.png');
+        this.load.image('ts_camping', 'maps/tilesset/11_Camping_16x16.png');
+        this.load.image('ts_ferme',   'maps/tilesset/0_Complete_Tileset_16x16.png');
     }
 
     create (): void
@@ -102,8 +105,11 @@ export class Preloader extends Scene
         // Papi
         this.registerCharacterFrames(PapiConfig.texture, fw, fh, idleY, runY, framesPerDir, dirs);
 
-        // Marie — même format de spritesheet (896×640, 16×26 par frame)
+        // Marie — même format de spritesheet
         this.registerCharacterFrames('marie', fw, fh, idleY, runY, framesPerDir, dirs);
+
+        // Druide — même format
+        this.registerCharacterFrames('druid', fw, fh, idleY, runY, framesPerDir, dirs);
     }
 
     private registerCharacterFrames (
@@ -137,8 +143,15 @@ export class Preloader extends Scene
                     frame: `${anim}_${key}_${i}`,
                 }));
 
-            this.anims.create({ key: `papi-idle-${key}`, frames: frames('idle'), frameRate: 6,  repeat: -1 });
-            this.anims.create({ key: `papi-run-${key}`,  frames: frames('run'),  frameRate: 10, repeat: -1 });
+            this.anims.create({ key: `papi-idle-${key}`,  frames: frames('idle'), frameRate: 6,  repeat: -1 });
+            this.anims.create({ key: `papi-run-${key}`,   frames: frames('run'),  frameRate: 10, repeat: -1 });
+
+            const druidFrames = (anim: string) =>
+                Array.from({ length: framesPerDir }, (_, i) => ({
+                    key: 'druid',
+                    frame: `${anim}_${key}_${i}`,
+                }));
+            this.anims.create({ key: `druid-idle-${key}`, frames: druidFrames('idle'), frameRate: 6, repeat: -1 });
         }
     }
 }

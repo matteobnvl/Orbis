@@ -43,7 +43,7 @@ function closeWorldSelect (): void {
   EventBus.emit('portal-leave');
 }
 
-onMounted(()   => EventBus.on('portal-enter', onPortalEnter));
+onMounted(()   => EventBus.on('portal-enter',  onPortalEnter));
 onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 
 function formatDate(iso: string) {
