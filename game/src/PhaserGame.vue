@@ -37,5 +37,7 @@ defineExpose({ scene, game });
 #game-container :deep(canvas) {
   width: 100% !important;
   height: 100% !important;
+  image-rendering: pixelated;     /* Chrome / Safari */
+  image-rendering: crisp-edges;   /* Firefox          */
 }
 </style>

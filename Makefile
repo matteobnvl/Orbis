@@ -36,7 +36,7 @@ mail-ui: ## Open Mailpit web UI (http://localhost:8025)
 
 # ─── Development ──────────────────────────────────────────────────────────────
 
-dev: db-up ## Start DB then run API + game dev servers in parallel
+dev: db-up  ## Start DB then run API + game dev servers in parallel
 	make -j2 dev-api dev-game
 
 dev-api: ## Run API in watch mode (http://localhost:3000)

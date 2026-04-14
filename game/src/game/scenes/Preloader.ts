@@ -12,6 +12,57 @@ export class Preloader extends Scene
     {
         this.load.setPath('assets');
         this.load.image(PapiConfig.texture, PapiConfig.path);
+
+        // ── Tiles de sol ─────────────────────────────────────────────────────────
+        this.load.image('tile_grass',    'map/grass/grass.png');
+        this.load.image('tile_grass_v1', 'map/grass/grass_v1.png');
+        this.load.image('tile_dirt',     'map/dirt/dirt.png');
+        this.load.image('tile_dirt_v1',  'map/dirt/dirt_v1.png');
+        this.load.image('tile_dirt_v2',  'map/dirt/dirt_v2.png');
+        this.load.image('tile_dirt_v3',  'map/dirt/dirt_v3.png');
+        this.load.image('tile_water',    'map/water/water.png');
+        this.load.image('tile_water_v1', 'map/water/water_v1.png');
+        this.load.image('tile_water_v2', 'map/water/water_v2.png');
+        this.load.image('tile_water_v3', 'map/water/water_v3.png');
+        this.load.image('tile_water_v4', 'map/water/water_v4.png');
+
+        // ── Rochers ──────────────────────────────────────────────────────────────
+        this.load.image('rock_1', 'element/rock/Stone_1.png');
+        this.load.image('rock_2', 'element/rock/Stone_2.png');
+        this.load.image('rock_3', 'element/rock/Stone_3.png');
+        this.load.image('rock_6', 'element/rock/Stone_6.png');
+        this.load.image('rock_7', 'element/rock/Stone_7.png');
+        this.load.image('rock_9', 'element/rock/Stone_9.png');
+
+        // ── Arbres ───────────────────────────────────────────────────────────────
+        this.load.image('tree_green_big',   'element/tree/Tree_Oak_Green_Big.png');
+        this.load.image('tree_brown_big',   'element/tree/Tree_Oak_Brown_Big.png');
+        this.load.image('tree_green_huge',  'element/tree/Tree_Oak_Green_Huge.png');
+        this.load.image('tree_brown_huge',  'element/tree/Tree_Oak_Brown_Huge.png');
+        this.load.image('tree_trunk_big',   'element/tree/Tree_Trunk_Oak_Big.png');
+        this.load.image('tree_trunk_huge',  'element/tree/Tree_Trunk_Oak_Huge.png');
+
+        // ── Fleurs & Buissons ─────────────────────────────────────────────────────
+        this.load.image('flower_1', 'element/flower/Flowers_1.png');
+        this.load.image('flower_2', 'element/flower/Flowers_2.png');
+        this.load.image('flower_3', 'element/flower/Flowers_3.png');
+        this.load.image('flower_4', 'element/flower/Flowers_4.png');
+        this.load.image('flower_5', 'element/flower/Flowers_5.png');
+        this.load.image('bush_1',   'element/flower/Bush_1.png');
+        this.load.image('bush_2',   'element/flower/Bush_2.png');
+        this.load.image('bush_3',   'element/flower/Bush_3.png');
+        this.load.image('bush_4',   'element/flower/Bush_4.png');
+        this.load.image('bush_5',   'element/flower/Bush_5.png');
+
+        // ── Branches mortes ──────────────────────────────────────────────────────
+        this.load.image('stick_2',  'element/stick/Tree_Dead_Stick_2.png');
+        this.load.image('stick_3',  'element/stick/Tree_Dead_Stick_3.png');
+        this.load.image('stick_4',  'element/stick/Tree_Dead_Stick_4.png');
+        this.load.image('stick_5',  'element/stick/Tree_Dead_Stick_5.png');
+        this.load.image('stick_7',  'element/stick/Tree_Dead_Stick_7.png');
+        this.load.image('stick_9',  'element/stick/Tree_Dead_Stick_9.png');
+        this.load.image('stick_10', 'element/stick/Tree_Dead_Stick_10.png');
+        this.load.image('stick_12', 'element/stick/Tree_Dead_Stick_12.png');
     }
 
     create (): void
