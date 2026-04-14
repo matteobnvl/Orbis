@@ -1,12 +1,32 @@
-name: Build & Push Docker images
+name: Build & Deploy
 
 on:
   push:
     branches: [main]
 
 jobs:
+  # ── Détection des changements ────────────────────────────────────────────────
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api:      ${{ steps.filter.outputs.api }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            api:
+              - 'api/**'
+            frontend:
+              - 'game/**'
+
+  # ── API ──────────────────────────────────────────────────────────────────────
   build-api:
-    name: API
+    name: API — Build & Deploy
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,8 +54,16 @@ jobs:
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
 
+      - name: Trigger Dokploy deploy — API
+        run: |
+          curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_API_WEBHOOK_URL }}"
+
+  # ── Frontend ─────────────────────────────────────────────────────────────────
   build-frontend:
-    name: Frontend
+    name: Frontend — Build & Deploy
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,3 +92,8 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           build-args: |
             VITE_API_URL=${{ secrets.VITE_API_URL }}
+
+      - name: Trigger Dokploy deploy — Frontend
+        run: |
+          curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.DOKPLOY_FRONTEND_WEBHOOK_URL }}"
