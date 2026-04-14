@@ -46,7 +46,8 @@ export const DRUIDE_CINEMATIC: CinematicConfig = {
         { type: 'dialogue', speaker: 'druide', text: 'Tu es lié aux Cercles depuis ta naissance, même si tu l\'ignores. C\'est pour ça que cette déchirure t\'a choisi, toi, et pas ton voisin.' },
         { type: 'dialogue', speaker: 'druide', text: 'Maintenant va. Rapporte-moi ce livre — et reviens vivant. Je suis trop vieux pour trouver un autre candidat.' },
 
-        // ── Quête ─────────────────────────────────────────────────────────────
+        // ── Flag + quête ──────────────────────────────────────────────────────
+        { type: 'action', action: 'set_flag', flag: { key: 'druid_taught_power', value: true } },
         {
             type:   'action',
             action: 'quest_add',

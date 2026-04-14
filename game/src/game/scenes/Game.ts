@@ -57,12 +57,27 @@ export class Game extends Scene
 
     create (): void
     {
+        const questId = gameConfig.currentQuestId;
+
+        // La map principale est toujours construite en premier :
+        // c'est elle qui instancie le joueur et branche la caméra.
         this.buildTiledMap();
 
-        // ── Cinématique d'introduction ────────────────────────────────────────
-        this.player.freeze();
-        this.listenCinematicEvents();
-        this.scene.launch('CinematicScene', INTRO_CINEMATIC);
+        if (!questId) {
+            // ── Nouvelle partie : cinématique d'introduction ──────────────────
+            this.player.freeze();
+            this.listenCinematicEvents();
+            this.scene.launch('CinematicScene', INTRO_CINEMATIC);
+
+        } else if (questId === 'find_sacred_book') {
+            // ── Quête 2 : le joueur a déjà vu le druide ──────────────────────
+            // On rebascule directement sur la map du druide, cinématique déjà vue.
+            this.buildDruideMap();
+            this.druidCinematicPlayed = true;
+
+        }
+        // Tous les autres questId (seek_eldran, monument_ritual…) :
+        // map principale, pas de cinématique — le joueur reprend là où il était.
 
         EventBus.on('biome-select', this.onBiomeSelect, this);
         EventBus.emit('current-scene-ready', this);

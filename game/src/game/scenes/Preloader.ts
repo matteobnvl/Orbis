@@ -82,6 +82,7 @@ export class Preloader extends Scene
     create (): void
     {
         this.createPixelTexture();
+        this.createMagicCircleTexture();
         this.registerFrames();
         this.registerAnimations();
         this.scene.start('Game');
@@ -95,6 +96,43 @@ export class Preloader extends Scene
         g.fillRect(0, 0, 1, 1);
         g.setVisible(false);
         g.generateTexture('pixel', 1, 1);
+        g.destroy();
+    }
+
+    /** Texture du cercle de puissance (projectile magique). */
+    private createMagicCircleTexture (): void
+    {
+        const S = 24; // taille de la texture (px)
+        const C = S / 2;
+        const g = this.make.graphics();
+
+        // Halo diffus
+        g.fillStyle(0x6688ff, 0.18);
+        g.fillCircle(C, C, C - 1);
+
+        // Anneau extérieur
+        g.lineStyle(1.5, 0xaabbff, 0.9);
+        g.strokeCircle(C, C, C - 2);
+
+        // Anneau intérieur
+        g.lineStyle(1, 0x88aaff, 0.7);
+        g.strokeCircle(C, C, C - 6);
+
+        // 4 petits losanges cardinaux sur l'anneau extérieur
+        for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2;
+            const rx = C + Math.cos(a) * (C - 2);
+            const ry = C + Math.sin(a) * (C - 2);
+            g.fillStyle(0xccddff, 0.9);
+            g.fillRect(rx - 1, ry - 1, 2, 2);
+        }
+
+        // Point central
+        g.fillStyle(0xffffff, 0.8);
+        g.fillCircle(C, C, 1.5);
+
+        g.setVisible(false);
+        g.generateTexture('magic-circle', S, S);
         g.destroy();
     }
 

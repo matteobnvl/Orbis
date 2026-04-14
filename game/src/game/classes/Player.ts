@@ -1,5 +1,20 @@
 import * as Phaser from 'phaser';
 import { Direction, PapiConfig } from '../constants/index';
+import { EventBus } from '../EventBus';
+import { gameConfig } from '../gameConfig';
+
+// ─── Constantes ────────────────────────────────────────────────────────────────
+
+const MAX_HP          = 100;
+const ATTACK_CD_MS    = 400;   // cooldown entre deux lancers (ms)
+const PROJECTILE_SPD  = 280;   // vitesse du cercle en world-px/s
+const PROJECTILE_TTL  = 900;   // durée de vie du projectile (ms)
+const HP_BAR_W        = 20;    // largeur de la barre de vie (world-px)
+const HP_BAR_H        = 3;
+const HURT_FLASH_MS   = 250;   // durée du flash rouge après dégâts
+const ATTACK_FLASH_MS = 120;   // durée du flash bleu après attaque
+
+// ─── Types ─────────────────────────────────────────────────────────────────────
 
 type Keys = {
     up:    Phaser.Input.Keyboard.Key;
@@ -10,16 +25,42 @@ type Keys = {
     q:     Phaser.Input.Keyboard.Key;
     s:     Phaser.Input.Keyboard.Key;
     d:     Phaser.Input.Keyboard.Key;
+    b:     Phaser.Input.Keyboard.Key;
 };
+
+// ─── Classe ────────────────────────────────────────────────────────────────────
 
 export class Player
 {
-    readonly sprite: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
-    private keys: Keys;
-    private facing: Direction = Direction.Down;
+    readonly sprite:      Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
+
+    /**
+     * Groupe physique contenant les projectiles actifs.
+     * Exposé publiquement pour que la scène puisse ajouter des colliders ennemis.
+     */
+    readonly projectiles: Phaser.Physics.Arcade.Group;
+
+    private scene:    Phaser.Scene;
+    private keys:     Keys;
+    private facing:   Direction = Direction.Down;
+    private frozen    = false;
+    private invincible = false; // iframes après un coup
+
+    // ── Vie ────────────────────────────────────────────────────────────────────
+    private hp          = MAX_HP;
+    private hpBarBg!:  Phaser.GameObjects.Graphics;
+    private hpBarFg!:  Phaser.GameObjects.Graphics;
+
+    // ── Attaque ────────────────────────────────────────────────────────────────
+    private attackCooldown = 0;
+    private pendingAttack  = false; // levé par le clic souris, consommé dans update()
+
+    // ─────────────────────────────────────────────────────────────────────────
 
     constructor (scene: Phaser.Scene, x?: number, y?: number)
     {
+        this.scene = scene;
+
         this.sprite = scene.physics.add.sprite(
             x ?? scene.scale.width  / 2,
             y ?? scene.scale.height / 2,
@@ -31,6 +72,7 @@ export class Player
         this.sprite.setCollideWorldBounds(true);
         this.sprite.play(`papi-idle-${Direction.Down}`);
 
+        // ── Clavier ───────────────────────────────────────────────────────────
         const kb = scene.input.keyboard!;
         const K  = Phaser.Input.Keyboard.KeyCodes;
 
@@ -43,10 +85,24 @@ export class Player
             q:     kb.addKey(K.Q),
             s:     kb.addKey(K.S),
             d:     kb.addKey(K.D),
+            b:     kb.addKey(K.B),
         };
+
+        // ── Clic souris → attaque ─────────────────────────────────────────────
+        scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+            if (pointer.leftButtonDown()) this.pendingAttack = true;
+        });
+
+        // ── Projectiles ───────────────────────────────────────────────────────
+        this.projectiles = scene.physics.add.group();
+
+        // ── Barre de vie flottante ────────────────────────────────────────────
+        this.hpBarBg = scene.add.graphics().setDepth(11);
+        this.hpBarFg = scene.add.graphics().setDepth(12);
+        this.redrawHpBar();
     }
 
-    private frozen = false;
+    // ─── Contrôle ─────────────────────────────────────────────────────────────
 
     freeze (): void
     {
@@ -60,10 +116,57 @@ export class Player
         this.frozen = false;
     }
 
+    // ─── Dégâts ───────────────────────────────────────────────────────────────
+
+    /**
+     * Inflige `amount` points de dégâts.
+     * - Flash rouge sur le sprite + iframes de 500 ms.
+     * - Émet `player:hp` sur l'EventBus avec { hp, maxHp }.
+     * - Émet `player:dead` si les PV tombent à 0.
+     * @returns true si le joueur est mort.
+     */
+    takeDamage (amount: number): boolean
+    {
+        if (this.invincible || this.frozen) return false;
+
+        this.hp = Math.max(0, this.hp - amount);
+        this.redrawHpBar();
+        EventBus.emit('player:hp', { hp: this.hp, maxHp: MAX_HP });
+
+        // Flash rouge + iframes
+        this.invincible = true;
+        this.sprite.setTint(0xff4444);
+        this.scene.time.delayedCall(HURT_FLASH_MS, () => {
+            if (this.sprite.active) this.sprite.clearTint();
+        });
+        this.scene.time.delayedCall(500, () => { this.invincible = false; });
+
+        if (this.hp <= 0) {
+            EventBus.emit('player:dead');
+            return true;
+        }
+        return false;
+    }
+
+    /** Soigne le joueur (clamp à MAX_HP). */
+    heal (amount: number): void
+    {
+        this.hp = Math.min(MAX_HP, this.hp + amount);
+        this.redrawHpBar();
+        EventBus.emit('player:hp', { hp: this.hp, maxHp: MAX_HP });
+    }
+
+    get currentHp  (): number { return this.hp;     }
+    get maximumHp  (): number { return MAX_HP;       }
+
+    // ─── Update ───────────────────────────────────────────────────────────────
+
     update (): void
     {
         if (this.frozen) return;
-        const { up, down, left, right, z, q, s, d } = this.keys;
+
+        // ── Mouvement ─────────────────────────────────────────────────────────
+        const { up, down, left, right, z, q, s, d, b } = this.keys;
 
         const goLeft  = left.isDown  || q.isDown;
         const goRight = right.isDown || d.isDown;
@@ -82,9 +185,106 @@ export class Player
 
         const moving  = vx !== 0 || vy !== 0;
         const animKey = `papi-${moving ? 'run' : 'idle'}-${this.facing}`;
-
         if (this.sprite.anims.currentAnim?.key !== animKey) {
             this.sprite.play(animKey);
+        }
+
+        // ── Attaque ───────────────────────────────────────────────────────────
+        const now = this.scene.time.now;
+        const wantsAttack = Phaser.Input.Keyboard.JustDown(b) || this.pendingAttack;
+        this.pendingAttack = false;
+
+        if (wantsAttack && now >= this.attackCooldown && gameConfig.flags['druid_taught_power']) {
+            this.attackCooldown = now + ATTACK_CD_MS;
+            this.fireCircle();
+        }
+
+        // ── Barre de vie + nettoyage projectiles ──────────────────────────────
+        this.redrawHpBar();
+        this.cleanProjectiles(now);
+    }
+
+    // ─── Cercle de puissance ──────────────────────────────────────────────────
+
+    private fireCircle (): void
+    {
+        // Flash bleu (feedback d'attaque)
+        this.sprite.setTint(0x88aaff);
+        this.scene.time.delayedCall(ATTACK_FLASH_MS, () => {
+            if (this.sprite.active) this.sprite.clearTint();
+        });
+
+        // Vecteur de direction + décalage de spawn
+        const velMap: Record<Direction, { vx: number; vy: number; ox: number; oy: number }> = {
+            [Direction.Right]: { vx:  PROJECTILE_SPD, vy: 0,              ox:  14, oy:  0  },
+            [Direction.Left]:  { vx: -PROJECTILE_SPD, vy: 0,              ox: -14, oy:  0  },
+            [Direction.Down]:  { vx: 0,              vy:  PROJECTILE_SPD, ox:  0,  oy:  14 },
+            [Direction.Up]:    { vx: 0,              vy: -PROJECTILE_SPD, ox:  0,  oy: -14 },
+        };
+        const { vx, vy, ox, oy } = velMap[this.facing];
+
+        // Création via le groupe pour garantir un body dynamique cohérent
+        const proj = this.projectiles.create(
+            this.sprite.x + ox,
+            this.sprite.y + oy,
+            'magic-circle',
+        ) as Phaser.Physics.Arcade.Image;
+
+        proj.setDepth(9).setScale(1);
+        proj.setData('born', this.scene.time.now);
+
+        const body = proj.body as Phaser.Physics.Arcade.Body;
+        body.setVelocity(vx, vy);
+        body.setAllowGravity(false);
+
+        // Rotation pendant le vol
+        this.scene.tweens.add({
+            targets:  proj,
+            angle:    360,
+            duration: PROJECTILE_TTL,
+            ease:     'Linear',
+        });
+
+        // Légère pulsation (scale in/out)
+        this.scene.tweens.add({
+            targets:  proj,
+            scaleX:   1.25,
+            scaleY:   1.25,
+            duration: 180,
+            yoyo:     true,
+            repeat:   2,
+            ease:     'Sine.easeInOut',
+        });
+    }
+
+    // ─── Barre de vie ─────────────────────────────────────────────────────────
+
+    private redrawHpBar (): void
+    {
+        const cx  = this.sprite.x;
+        const cy  = this.sprite.y - (PapiConfig.frameHeight * PapiConfig.scale) / 2 - 5;
+        const x   = cx - HP_BAR_W / 2;
+        const pct = this.hp / MAX_HP;
+
+        this.hpBarBg.clear();
+        this.hpBarBg.fillStyle(0x000000, 0.55);
+        this.hpBarBg.fillRect(x - 1, cy - 1, HP_BAR_W + 2, HP_BAR_H + 2);
+
+        this.hpBarFg.clear();
+        const color = pct > 0.5 ? 0x44ee44 : pct > 0.25 ? 0xffaa00 : 0xff3333;
+        this.hpBarFg.fillStyle(color, 1);
+        this.hpBarFg.fillRect(x, cy, HP_BAR_W * pct, HP_BAR_H);
+    }
+
+    // ─── Nettoyage ────────────────────────────────────────────────────────────
+
+    private cleanProjectiles (now: number): void
+    {
+        for (const child of this.projectiles.getChildren()) {
+            const proj = child as Phaser.Physics.Arcade.Image;
+            if (proj.active && (proj.getData('born') as number) + PROJECTILE_TTL < now) {
+                proj.destroy();
+            }
         }
     }
 }

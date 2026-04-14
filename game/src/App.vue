@@ -57,8 +57,13 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 // ── Quête ajoutée en fin de cinématique ──────────────────────────────────────
 import type { QuestPayload, FlagPayload } from './game/cinematics/types';
 
-function onFlagSet (flag: FlagPayload): void {
+async function onFlagSet (flag: FlagPayload): Promise<void> {
   gameConfig.flags = { ...gameConfig.flags, [flag.key]: flag.value };
+  if (gameState.value) {
+    await updateGameState({
+      flags: { ...gameState.value.data.flags, [flag.key]: flag.value },
+    });
+  }
 }
 
 async function onQuestAdd (quest: QuestPayload): Promise<void> {
