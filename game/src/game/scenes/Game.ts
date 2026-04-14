@@ -5,7 +5,9 @@ import { Player }                   from '../classes/Player';
 import { MapGenerator }             from '../classes/MapGenerator';
 import { Biome }                    from '../constants/biomes';
 import { gameConfig }               from '../gameConfig';
+import { DRUIDE_CINEMATIC }         from '../cinematics/druide';
 import { DRUIDE_ANGRY_CINEMATIC }   from '../cinematics/druide-angry';
+import { DRUIDE_SUCCESS_CINEMATIC } from '../cinematics/druide-success';
 import type { CinematicConfig }     from '../cinematics/types';
 import {INTRO_CINEMATIC} from "../cinematics/intro.ts";
 
@@ -44,6 +46,12 @@ export class Game extends Scene
     // Cooldown anti-double-tp (ms)
     private lastSwitch = 0;
     private readonly SWITCH_CD = 600;
+    // NPC Druide
+    private druidNPC:          Phaser.GameObjects.Sprite | null = null;
+    private druidNPCTimer:     Phaser.Time.TimerEvent  | null = null;
+    private druidFrameIdx      = 0;
+    private druidNearPlayer        = false;
+    private druidCinematicPlayed   = false;
 
     constructor () { super('Game'); }
 
@@ -67,6 +75,7 @@ export class Game extends Scene
         this.checkReturnVillageZone();
         this.checkDruidExitZone();
         this.checkReturnCheminZone();
+        this.checkDruidNPCProximity();
     }
 
     // ─── Cinématique ──────────────────────────────────────────────────────────
@@ -81,15 +90,20 @@ export class Game extends Scene
      * Appelée depuis une zone de déclenchement NPC (overlap, EventBus, etc.)
      * quand le Druide sera placé sur la map.
      */
-    checkQuestProgress (): void
+    private checkQuestProgress (): void
     {
+        const questId = gameConfig.currentQuestId;
         const hasBook = gameConfig.flags['quest_book_found'] === true
                      || gameConfig.inventory.includes('sacred_book');
 
-        if (hasBook) {
-            // TODO : cinématique "Le Druide reçoit le livre"
-            // this.launchCinematic(DRUIDE_WITH_BOOK_CINEMATIC);
+        if (questId !== 'find_sacred_book') {
+            // Quête 1 : première visite → cinématique d'introduction du Druide
+            this.launchCinematic(DRUIDE_CINEMATIC);
+        } else if (hasBook) {
+            // Quête 2 avec le livre → cinématique succès
+            this.launchCinematic(DRUIDE_SUCCESS_CINEMATIC);
         } else {
+            // Quête 2 sans le livre → cinématique colère
             this.launchCinematic(DRUIDE_ANGRY_CINEMATIC);
         }
     }
@@ -101,6 +115,7 @@ export class Game extends Scene
     private launchCinematic (config: CinematicConfig): void
     {
         this.player.freeze();
+        EventBus.emit('cinematic:start');
         this.listenCinematicEvents();
         this.scene.launch('CinematicScene', config);
     }
@@ -390,14 +405,51 @@ export class Game extends Scene
         this.addEdgeShadow(mapW, mapH, 'top');
 
         // Druide NPC — bas gauche, un peu d'espace du bord
-        const druidSprite = this.add.sprite(130, mapH - 100, 'druid');
-        druidSprite.setDepth(9);
-        druidSprite.play('druid-idle-down');
+        this.druidNPC = this.add.sprite(130, mapH - 100, 'druid');
+        this.druidNPC.setDepth(9);
+        this.druidNPC.setFrame('idle_down_0');
+        this.druidFrameIdx  = 0;
+        this.druidNearPlayer = false;
+        this.druidNPCTimer  = this.time.addEvent({
+            delay:    1000 / 6,   // 6 fps
+            loop:     true,
+            callback: () => {
+                if (!this.druidNPC || !this.druidNearPlayer) return;
+                this.druidFrameIdx = (this.druidFrameIdx + 1) % 6;
+                this.druidNPC.setFrame(`idle_down_${this.druidFrameIdx}`);
+            },
+        });
+
+        this.druidCinematicPlayed = false;
 
         // Zone retour chemin-druid (haut)
         this.returnCheminZone = this.add.zone(mapW / 2, 24, 80, 48);
         this.physics.add.existing(this.returnCheminZone);
         this.addZoneGlow(mapW / 2, 24);
+    }
+
+    // ─── NPC Druide : animation de proximité ─────────────────────────────────────
+
+    private checkDruidNPCProximity (): void
+    {
+        if (!this.druidNPC || this.currentMapId !== 'druide') return;
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x, this.player.sprite.y,
+            this.druidNPC.x,       this.druidNPC.y,
+        );
+        this.druidNearPlayer = dist < 80;
+
+        if (!this.druidNearPlayer) {
+            this.druidNPC.setFrame('idle_down_0');
+            this.druidFrameIdx = 0;
+            return;
+        }
+
+        // Déclenche la cinématique une seule fois quand le joueur est très proche
+        if (!this.druidCinematicPlayed && dist < 40) {
+            this.druidCinematicPlayed = true;
+            this.checkQuestProgress();
+        }
     }
 
     // ─── druide → chemin-druid ────────────────────────────────────────────────────
@@ -443,5 +495,10 @@ export class Game extends Scene
         // Halos
         this.zoneGlows.forEach(g => g.destroy());
         this.zoneGlows = [];
+        // NPC Druide
+        if (this.druidNPCTimer) { this.druidNPCTimer.destroy(); this.druidNPCTimer = null; }
+        if (this.druidNPC)      { this.druidNPC.destroy();      this.druidNPC      = null; }
+        this.druidNearPlayer      = false;
+        this.druidCinematicPlayed = false;
     }
 }

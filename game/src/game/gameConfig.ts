@@ -12,6 +12,9 @@ export const gameConfig = {
      */
     flags: {} as Record<string, boolean>,
 
+    /** ID de la quête en cours, synchronisé depuis App.vue. */
+    currentQuestId: null as string | null,
+
     /**
      * Inventaire du joueur — liste d'item IDs.
      * Synchronisé depuis App.vue dès que gameState change.

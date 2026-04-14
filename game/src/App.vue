@@ -22,7 +22,8 @@ watch(user, (u) => { if (u) fetchGameState(); }, { immediate: true });
 // Synchronise les flags vers Phaser à chaque mise à jour du game state
 watch(gameState, (gs) => {
   if (!gs) return;
-  gameConfig.flags     = { ...gs.data.flags };
+  gameConfig.flags          = { ...gs.data.flags };
+  gameConfig.currentQuestId = gs.data.currentQuestId ?? null;
   // gameConfig.inventory = [...gs.data.inventory]; // à activer quand l'inventaire sera ajouté
 }, { deep: true, immediate: true });
 

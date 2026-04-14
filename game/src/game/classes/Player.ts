@@ -52,6 +52,7 @@ export class Player
     {
         this.frozen = true;
         this.sprite.setVelocity(0, 0);
+        this.sprite.play(`papi-idle-${this.facing}`);
     }
 
     unfreeze (): void

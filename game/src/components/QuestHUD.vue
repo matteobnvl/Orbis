@@ -16,13 +16,17 @@ const currentQuest = computed<Quest | null>(() => {
 const chapterRoman: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
 const chapter = computed(() => chapterRoman[props.gameState.chapter] ?? String(props.gameState.chapter));
 
-function onCinematicEnd() {
-  visible.value  = true;
-  expanded.value = true;
-}
+function onCinematicStart() { visible.value = false; }
+function onCinematicEnd()   { visible.value = true; expanded.value = true; }
 
-onMounted(()   => EventBus.on('cinematic:end', onCinematicEnd));
-onUnmounted(() => EventBus.off('cinematic:end', onCinematicEnd));
+onMounted(() => {
+  EventBus.on('cinematic:start', onCinematicStart);
+  EventBus.on('cinematic:end',   onCinematicEnd);
+});
+onUnmounted(() => {
+  EventBus.off('cinematic:start', onCinematicStart);
+  EventBus.off('cinematic:end',   onCinematicEnd);
+});
 </script>
 
 <template>
