@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { Enemy } from './Enemy';
+import { FRAMES_PER_DIR, IDLE_ROW, RUN_ROW, DIRS, rowFrames } from '../utils/skeletonAnimations';
 
 // ── Constantes du boss ───────────────────────────────────────────────────────
 const BOSS_HP        = 250;
@@ -11,24 +12,6 @@ const BOSS_SCALE     = 3.0;   // plus grand que les squelettes (scale 1.5)
 const DASH_CD        = 12000; // ms entre deux opportunités de dash
 const DASH_DURATION  = 250;   // ms de durée du dash
 const DASH_SPEED     = 140;   // px/s pendant le dash
-
-// Même layout spritesheet que Skeleton (16×32, 24 cols × 3 rows)
-const COLS           = 24;
-const FRAMES_PER_DIR = 6;
-
-function rowFrames (row: number, colStart: number, count: number) {
-    const base = row * COLS + colStart;
-    return { start: base, end: base + count - 1 };
-}
-
-const IDLE_ROW = 1;
-const RUN_ROW  = 2;
-const DIRS: Array<{ key: string; col: number }> = [
-    { key: 'right', col: 0  },
-    { key: 'up',    col: 6  },
-    { key: 'left',  col: 12 },
-    { key: 'down',  col: 18 },
-];
 
 // ─────────────────────────────────────────────────────────────────────────────
 

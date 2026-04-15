@@ -14,8 +14,6 @@ const CIRCLE_RADIUS   = 800;
 const MAX_ERRANTS     = 5;
 const DROP_CHANCE     = 0.8;
 const CRYSTALS_NEEDED = 10;
-const SHOCKWAVE_CD    = 1500;   // ms entre deux ondes
-const SHOCKWAVE_R     = 80;     // rayon en world-px (≈240px à l'écran ×3)
 const DAMAGE_CD       = 800;    // ms entre deux dégâts consécutifs du même errant
 
 const PORTAL_X        = 0;     // position world du portail de retour
@@ -34,7 +32,6 @@ export class ChaosWorld extends Scene
 
     private crystalCount   = 0;
     private goalReached    = false;
-    private shockwaveCd    = 0;
     private damageCd       = 0;
     private fromPortal     = false;
 
@@ -43,7 +40,6 @@ export class ChaosWorld extends Scene
     private portalActive   = false;
     private chapterDone    = false;
 
-    private spaceKey!:     Phaser.Input.Keyboard.Key;
     private crystalText!:  Phaser.GameObjects.Text;
     private portalMsg!:    Phaser.GameObjects.Text;
 
@@ -63,6 +59,8 @@ export class ChaosWorld extends Scene
 
     create (): void
     {
+        gameConfig.chapter = 2;
+
         // Lecture du progrès sauvegardé (cristaux déjà récoltés)
         this.crystalCount = gameConfig.crystals ?? 0;
 
@@ -84,9 +82,6 @@ export class ChaosWorld extends Scene
         // ── Groupes physiques ─────────────────────────────────────────────────
         this.errantGroup  = this.physics.add.group();
         this.crystalGroup = this.physics.add.group();
-
-        // ── Input ─────────────────────────────────────────────────────────────
-        this.spaceKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
         // ── Collisions ────────────────────────────────────────────────────────
         this.setupCollisions();
@@ -149,7 +144,6 @@ export class ChaosWorld extends Scene
             errant.update(this.player.sprite.x, this.player.sprite.y);
         }
 
-        this.handleShockwave();
         this.handlePortalProximity();
     }
 
@@ -518,49 +512,6 @@ export class ChaosWorld extends Scene
         this.time.delayedCall(3000, () => {
             if (!this.goalReached) this.spawnErrant();
         });
-    }
-
-    // ─── Onde de choc (Espace) ────────────────────────────────────────────────
-
-    private handleShockwave (): void
-    {
-        if (!Phaser.Input.Keyboard.JustDown(this.spaceKey)) return;
-        const now = this.time.now;
-        if (now < this.shockwaveCd) return;
-        this.shockwaveCd = now + SHOCKWAVE_CD;
-
-        const { x, y } = this.player.sprite;
-
-        const ring   = this.add.graphics().setDepth(9999).setPosition(x, y);
-        const target = { r: 0 };
-        this.tweens.add({
-            targets:  target,
-            r:        SHOCKWAVE_R,
-            duration: 380,
-            ease:     'Power2.Out',
-            onUpdate: () => {
-                ring.clear();
-                ring.lineStyle(3, 0x8844ff, 1 - target.r / SHOCKWAVE_R);
-                ring.strokeCircle(0, 0, target.r);
-            },
-            onComplete: () => ring.destroy(),
-        });
-
-        this.cameras.main.flash(160, 80, 0, 120, false);
-
-        for (const errant of [...this.errantList]) {
-            if (errant.isDead) continue;
-            const dist = Phaser.Math.Distance.Between(x, y, errant.sprite.x, errant.sprite.y);
-            if (dist > SHOCKWAVE_R) continue;
-
-            const dx    = errant.sprite.x - x;
-            const dy    = errant.sprite.y - y;
-            const len   = Math.sqrt(dx * dx + dy * dy) || 1;
-            const dropX = errant.sprite.x;
-            const dropY = errant.sprite.y;
-            const died  = errant.hit(dx / len, dy / len);
-            if (died) this.onErrantDied(errant, dropX, dropY);
-        }
     }
 
     // ─── Drops de cristaux ────────────────────────────────────────────────────

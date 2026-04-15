@@ -1,22 +1,15 @@
-import { Scene }                    from 'phaser';
-import * as Phaser                  from 'phaser';
-import { EventBus }                 from '../EventBus';
-import { Player }                   from '../classes/Player';
-import { MapGenerator }             from '../classes/MapGenerator';
-import { Skeleton }                 from '../classes/Skeleton';
-import { SkeletonBoss }             from '../classes/SkeletonBoss';
-import type { Enemy }               from '../classes/Enemy';
-import { Biome }                    from '../constants/biomes';
-import { gameConfig }               from '../gameConfig';
-import { DRUIDE_CINEMATIC }         from '../cinematics/druide';
-import { DRUIDE_ANGRY_CINEMATIC }   from '../cinematics/druide-angry';
-import { DRUIDE_SUCCESS_CINEMATIC } from '../cinematics/druide-success';
-import type { CinematicConfig }     from '../cinematics/types';
-import { INTRO_CINEMATIC }   from '../cinematics/intro.ts';
-import { RITUEL_CINEMATIC }  from '../cinematics/rituel.ts';
-import { BOOK_CINEMATIC } from '../cinematics/book';
-
-const PROJECTILE_DAMAGE = 20; // dégâts d'un cercle de puissance sur un ennemi
+import { Scene }       from 'phaser';
+import * as Phaser      from 'phaser';
+import { EventBus }     from '../EventBus';
+import { Player }       from '../classes/Player';
+import { MapGenerator } from '../classes/MapGenerator';
+import { Biome }        from '../constants/biomes';
+import { gameConfig }   from '../gameConfig';
+import { MinimapManager }       from '../managers/MinimapManager';
+import { EnemyManager }         from '../managers/EnemyManager';
+import { CinematicController }       from '../managers/CinematicController';
+import { CorruptedPortalManager }    from '../managers/CorruptedPortalManager';
+import { buildYSortLayer, addEdgeShadow, loadMapTilesets, createTiledLayers } from '../utils/tiledMapUtils';
 
 /** Extrait {x, y} d'un game-object pour le marqueur minimap. */
 const xy = (o: { x: number; y: number }) => ({ x: o.x, y: o.y });
@@ -59,9 +52,8 @@ export class Game extends Scene
     // Monument central (rituel — quête monument_ritual)
     private monumentZone:      Phaser.GameObjects.Zone | null = null;
     // Portail corrompu persistant (après le rituel raté)
-    private corruptedPortal:       Phaser.GameObjects.Image | null = null;
-    private pendingCorruptPortal   = false;
-    private corruptedPortalActiveAt = 0; // timestamp à partir duquel le portail est interactif
+    private portalMgr!:          CorruptedPortalManager;
+    private pendingCorruptPortal = false;
     // Halos visuels des zones
     private zoneGlows:         Phaser.GameObjects.Graphics[] = [];
     // Cooldown anti-double-tp (ms)
@@ -80,15 +72,13 @@ export class Game extends Scene
     private druidCinematicPlayed   = false;
 
     // Minimap
-    private miniCam:     Phaser.Cameras.Scene2D.Camera        | null = null;
-    private miniDot:     Phaser.GameObjects.Rectangle          | null = null;
-    private miniMarker:  Phaser.GameObjects.Graphics           | null = null;
-    private miniFrame:   Phaser.GameObjects.Graphics           | null = null;
-    private miniOverlay: Phaser.GameObjects.RenderTexture      | null = null;
+    private minimap!:    MinimapManager;
 
     // Ennemis actifs
-    private enemies:        Enemy[]                          = [];
-    private enemyColliders: Phaser.Physics.Arcade.Collider[] = [];
+    private enemyMgr!: EnemyManager;
+
+    // Cinématiques
+    private cinematicCtrl!: CinematicController;
 
     // Livre sacré (grotte)
     private bookSprite:   Phaser.GameObjects.Graphics | null = null;
@@ -98,6 +88,10 @@ export class Game extends Scene
 
     create (): void
     {
+        this.minimap   = new MinimapManager(this);
+        this.enemyMgr  = new EnemyManager(this);
+        this.portalMgr = new CorruptedPortalManager(this, () => this.player, this.zoneGlows);
+
         const questId = gameConfig.currentQuestId;
 
         // Chapitre 2 : reprendre directement sur le monde chaotique (sans cinématique)
@@ -106,16 +100,24 @@ export class Game extends Scene
             return;
         }
 
-        // La map principale est toujours construite en premier :
-        // c'est elle qui instancie le joueur et branche la caméra.
+        // buildTiledMap() crée this.player — il faut l'appeler avant cinematicCtrl
         this.buildTiledMap();
 
+        this.cinematicCtrl = new CinematicController(this, () => this.player, {
+            onEnd: () => {
+                if (this.pendingCorruptPortal) {
+                    this.pendingCorruptPortal = false;
+                    this.portalMgr.spawn(this.PORTAL_X, this.PORTAL_Y, true);
+                }
+            },
+            onCorruptPortal: () => { this.pendingCorruptPortal = true; },
+        });
+
         if (!questId) {
-            // ── Nouvelle partie : écran titre chapitre 1 puis cinématique ─────
+            // Nouvelle partie : écran titre chapitre 1 puis cinématique
             this.player.freeze();
-            this.showChapterTitle();
+            this.cinematicCtrl.showChapterTitle();
         }
-        // Tous les autres questId : map principale, le joueur reprend où il était.
 
         EventBus.on('biome-select', this.onBiomeSelect, this);
         EventBus.on('game:restart', () => {
@@ -136,230 +138,29 @@ export class Game extends Scene
         this.checkGrotteZone();
         this.checkReturnGrotteZone();
         this.checkMonumentZone();
-        this.checkCorruptedPortal();
+        this.portalMgr.check(this.player.sprite.x, this.player.sprite.y, this.currentMapId);
         this.updateEnemies();
         this.checkBookPickup();
         // Minimap : point joueur + marqueur de quête
-        if (this.miniDot) {
-            this.miniDot.setPosition(this.player.sprite.x, this.player.sprite.y);
-        }
-        if (this.miniMarker) {
-            const target = this.getQuestMarkerPosition();
-            if (!target) {
-                this.miniMarker.setVisible(false);
-            } else {
-                // Rayon visible en pixels monde (rayon écran ÷ zoom, avec marge de 10%)
-                const R_WORLD = (90 / 0.3) * 0.88; // ≈ 264 px monde
-                const px = this.player.sprite.x;
-                const py = this.player.sprite.y;
-                const dx = target.x - px;
-                const dy = target.y - py;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                if (dist < 1) {
-                    this.miniMarker.setVisible(false);
-                } else if (dist <= R_WORLD) {
-                    // Cible dans le cercle visible → position exacte
-                    this.miniMarker.setPosition(target.x, target.y).setVisible(true);
-                } else {
-                    // Cible hors cercle → on la ramène au bord dans la bonne direction
-                    this.miniMarker.setPosition(
-                        px + (dx / dist) * R_WORLD,
-                        py + (dy / dist) * R_WORLD,
-                    ).setVisible(true);
-                }
-            }
-        }
+        this.minimap.update(this.player, () => this.getQuestMarkerPosition());
     }
 
     // ─── Ennemis ──────────────────────────────────────────────────────────────
 
     private updateEnemies (): void
     {
-        const px = this.player.sprite.x;
-        const py = this.player.sprite.y;
-        for (const enemy of this.enemies) {
-            if (enemy.isAlive) enemy.update(px, py);
-        }
-    }
-
-    /** Ajoute un ennemi dans la scène avec ses deux overlaps (projectile + contact). */
-    private spawnEnemy (enemy: Enemy): void
-    {
-        const c1 = this.physics.add.overlap(
-            this.player.projectiles,
-            enemy.sprite,
-            (a, b) => {
-                const isAProj = this.player.projectiles.contains(a as Phaser.GameObjects.GameObject);
-                const proj    = (isAProj ? a : b) as Phaser.Physics.Arcade.Image;
-                if (!proj.active || !enemy.isAlive) return;
-                proj.destroy();
-                enemy.takeDamage(PROJECTILE_DAMAGE);
-            },
-            undefined,
-            this,
-        );
-
-        const c2 = this.physics.add.overlap(
-            this.player.sprite,
-            enemy.sprite,
-            () => {
-                if (enemy.isAlive && enemy.tryAttack(this.time.now)) {
-                    this.player.takeDamage(enemy.damage);
-                }
-            },
-            undefined,
-            this,
-        );
-
-        // Collisions avec le layer physique + ligne de vue
-        if (this.collisionLayer) {
-            const c3 = this.physics.add.collider(enemy.sprite, this.collisionLayer);
-            this.enemyColliders.push(c3);
-            enemy.losBlocker = this.collisionLayer;
-        }
-
-        this.enemies.push(enemy);
-        this.enemyColliders.push(c1, c2);
+        this.enemyMgr.update(this.player.sprite.x, this.player.sprite.y);
     }
 
     private spawnGrotteEnemies (): void
     {
-        const boss = new SkeletonBoss(this, 243, 438, (x, y) => {
-            this.spawnEnemy(new Skeleton(this, x, y));
-        });
-        boss.onDeathCallback = () => {
-            gameConfig.flags['grotte_boss_killed'] = true;
-            const bookFound = gameConfig.flags['quest_book_found'] === true
-                           || gameConfig.inventory.includes('sacred_book');
-            if (!bookFound) this.spawnBook(248, 63);
-        };
-        this.spawnEnemy(boss);
-    }
-
-    // ─── Cinématique ──────────────────────────────────────────────────────────
-
-    /**
-     * Décide quelle cinématique lancer lors d'une interaction avec le Druide.
-     *
-     * Conditions (priorité décroissante) :
-     *   1. Quête find_sacred_book ou return_to_druid + livre en inventaire
-     *      → DRUIDE_SUCCESS_CINEMATIC (pose ready_for_monument + quête monument_ritual)
-     *   2. Quête find_sacred_book ou return_to_druid sans livre
-     *      → DRUIDE_ANGRY_CINEMATIC
-     *   3. Sinon (début de partie / quête seek_eldran)
-     *      → DRUIDE_CINEMATIC (introduction, donne la quête find_sacred_book)
-     *
-     * Appelée par checkDruidNPCProximity() quand le joueur s'approche du NPC.
-     */
-    private checkQuestProgress (): void
-    {
-        const questId = gameConfig.currentQuestId;
-        const hasBook = gameConfig.flags['quest_book_found'] === true
-                     || gameConfig.inventory.includes('sacred_book');
-
-        if (questId === 'find_sacred_book' || questId === 'return_to_druid') {
-            // Quête 2 : chercher / rapporter le livre
-            if (hasBook) {
-                this.launchCinematic(DRUIDE_SUCCESS_CINEMATIC);
-            } else {
-                this.launchCinematic(DRUIDE_ANGRY_CINEMATIC);
-            }
-        } else {
-            // Quête 1 ou début de partie → cinématique d'introduction du Druide
-            this.launchCinematic(DRUIDE_CINEMATIC);
-        }
-    }
-
-    /**
-     * Méthode générique : gèle le joueur, branche les events, lance la cinématique.
-     * Utiliser à la place d'un appel direct à `scene.launch`.
-     */
-    private launchCinematic (config: CinematicConfig): void
-    {
-        this.player.freeze();
-        EventBus.emit('cinematic:start');
-        this.listenCinematicEvents();
-        this.scene.launch('CinematicScene', config);
-    }
-
-    // ─── Overlay titre chapitre 1 ─────────────────────────────────────────────
-
-    private showChapterTitle (): void
-    {
-        const { width: W, height: H } = this.scale;
-
-        const bg = this.add
-            .rectangle(W / 2, H / 2, W, H, 0x000000, 0.92)
-            .setScrollFactor(0).setDepth(9000);
-
-        const line1 = this.add
-            .text(W / 2, H / 2 - 28, 'CHAPITRE 1', {
-                fontSize: '28px', color: '#ffcc44',
-                fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
-            })
-            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
-
-        const line2 = this.add
-            .text(W / 2, H / 2 + 14, 'LE DÉPART', {
-                fontSize: '18px', color: '#ffe588',
-                stroke: '#000000', strokeThickness: 3,
-            })
-            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
-
-        this.tweens.add({
-            targets: [line1, line2], alpha: 1, duration: 700, ease: 'Power2',
-            onComplete: () => {
-                this.time.delayedCall(1800, () => {
-                    this.tweens.add({
-                        targets:  [bg, line1, line2],
-                        alpha:    0,
-                        duration: 500,
-                        onComplete: () => {
-                            bg.destroy(); line1.destroy(); line2.destroy();
-                            this.listenCinematicEvents();
-                            this.scene.launch('CinematicScene', INTRO_CINEMATIC);
-                        },
-                    });
-                });
-            },
-        });
-    }
-
-    /** Branche les événements émis par CinematicScene vers cette scène. */
-    private listenCinematicEvents (): void
-    {
-        // Portail visible sur la vraie map (à implémenter quand l'asset sera prêt)
-        this.events.once('cinematic:portal', () => {
-            // TODO : faire apparaître le portail Phaser sur la map réelle ici
-        });
-
-        // Aspiration : faire disparaître le sprite "Marie" de la map si présent
-        this.events.once('cinematic:absorb', () => {
-            // TODO : tween d'aspiration sur le sprite Marie de la map
-        });
-
-        // Tremblement de la caméra principale (visible derrière l'overlay)
-        this.events.once('cinematic:shake', () => {
-            this.cameras.main.shake(520, 0.014);
-        });
-
-        // Portail corrompu : prépare le spawn in-game pour après la cinématique
-        this.events.once('cinematic:corrupt_portal', () => {
-            this.pendingCorruptPortal = true;
-        });
-
-        // Fin de cinématique : rend le contrôle au joueur + notifie Vue
-        this.events.once('cinematic:end', () => {
-            this.player.unfreeze();
-            EventBus.emit('cinematic:end');   // ← relai vers le QuestHUD Vue
-
-            // Si le rituel vient de se terminer, faire apparaître le portail corrompu
-            if (this.pendingCorruptPortal) {
-                this.pendingCorruptPortal = false;
-                this.spawnCorruptedPortal(true);
-            }
-        });
+        this.enemyMgr.spawnGrotteEnemies(
+            this.player.sprite,
+            this.player.projectiles,
+            this.collisionLayer,
+            (damage) => this.player.takeDamage(damage),
+            (x, y)   => this.spawnBook(x, y),
+        );
     }
 
     // ─── Privé ──────────────────────────────────────────────────────────────────
@@ -373,26 +174,14 @@ export class Game extends Scene
         const map      = this.make.tilemap({ key: 'map-principale' });
         this.tiledMap  = map;
 
-        // Enregistrement des tilesets
-        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
-            map.addTilesetImage(tiledName, textureKey)!
-        ).filter(Boolean);
-
-        // Couches statiques du sol
-        for (const { name, depth } of [
+        const tilesets = loadMapTilesets(map, TILESETS);
+        createTiledLayers(this, map, tilesets, [
             { name: 'Base',       depth: 0 },
             { name: 'base arbre', depth: 2 },
-        ] as Array<{ name: string; depth: number }>) {
-            const layer = map.createLayer(name, tilesets, 0, 0);
-            if (!layer) continue;
-            layer.setDepth(depth);
-            this.tiledLayers.push(layer);
-        }
+        ], this.tiledLayers);
 
         // Y-sort : 'arbre' → sprites individuels avec depth = pied de la tuile
-        // Le joueur a depth = sprite.y → il passe devant/derrière chaque arbre
-        // selon sa position relative (nord = derrière, sud = devant).
-        this.buildYSortLayer(map, tilesets, 'arbre');
+        buildYSortLayer(this, map, tilesets, 'arbre', TILESETS, this.ysortSprites);
 
         // 'arbre fin' (cimes / bordures hautes) : toujours AU-DESSUS du joueur
         const arbreFin = map.createLayer('arbre fin', tilesets, 0, 0);
@@ -446,10 +235,10 @@ export class Game extends Scene
         }
         // Portail corrompu déjà ouvert (partie reprise après le rituel raté)
         if (questId === 'enter_chaos_portal') {
-            this.spawnCorruptedPortal();
+            this.portalMgr.spawn(this.PORTAL_X, this.PORTAL_Y);
         }
 
-        this.setupMinimap(MAP_W, MAP_H);
+        this.minimap.setup(this.player, MAP_W, MAP_H);
     }
 
     // ─── Map générée (biome sélectionné via portail) ─────────────────────────────
@@ -471,31 +260,6 @@ export class Game extends Scene
     }
 
     // ─── Zone druide ─────────────────────────────────────────────────────────────
-
-    /**
-     * Dessine un bandeau d'ombre en haut ou en bas d'une map
-     * pour indiquer visuellement une zone de transition.
-     * @param mapW   largeur totale de la map en pixels
-     * @param mapH   hauteur totale de la map en pixels
-     * @param edge   'top' | 'bottom'
-     */
-    private addEdgeShadow (mapW: number, mapH: number, edge: 'top' | 'bottom'): void
-    {
-        const h   = 48;   // hauteur du bandeau en world-px
-        const y   = edge === 'top' ? 0 : mapH - h;
-        const g   = this.add.graphics();
-        g.setDepth(49);
-
-        // Gradient noir : opaque côté bord, transparent côté intérieur
-        if (edge === 'top') {
-            g.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 0.75, 0.75, 0, 0);
-        } else {
-            g.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 0, 0, 0.75, 0.75);
-        }
-        g.fillRect(0, y, mapW, h);
-        this.zoneGlows.push(g);
-    }
-
 
     private spawnDruidZone (x: number, y: number): void
     {
@@ -525,23 +289,13 @@ export class Game extends Scene
         const map     = this.make.tilemap({ key: 'map-chemin-druid' });
         this.tiledMap = map;
 
-        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
-            map.addTilesetImage(tiledName, textureKey)!
-        ).filter(Boolean);
-
-        const layers: Array<{ name: string; depth: number }> = [
+        const tilesets = loadMapTilesets(map, TILESETS);
+        createTiledLayers(this, map, tilesets, [
             { name: 'Base',   depth: 0 },
             { name: 'Props1', depth: 2 },
             { name: 'Props2', depth: 3 },
             { name: 'Props3', depth: 4 },
-        ];
-
-        for (const { name, depth } of layers) {
-            const layer = map.createLayer(name, tilesets, 0, 0);
-            if (!layer) continue;
-            layer.setDepth(depth);
-            this.tiledLayers.push(layer);
-        }
+        ], this.tiledLayers);
 
         this.setupCollisionLayer(map, tilesets);
 
@@ -556,8 +310,8 @@ export class Game extends Scene
         );
 
         // Ombres de bord
-        this.addEdgeShadow(DRUID_W, DRUID_H, 'top');
-        this.addEdgeShadow(DRUID_W, DRUID_H, 'bottom');
+        addEdgeShadow(this, DRUID_W, DRUID_H, 'top',    this.zoneGlows);
+        addEdgeShadow(this, DRUID_W, DRUID_H, 'bottom', this.zoneGlows);
 
         // Zone retour village (haut)
         this.returnVillageZone = this.add.zone(DRUID_W / 2, 24, 80, 48);
@@ -567,7 +321,7 @@ export class Game extends Scene
         this.druidExitZone = this.add.zone(DRUID_W / 2, DRUID_H - 24, 80, 48);
         this.physics.add.existing(this.druidExitZone);
 
-        this.setupMinimap(DRUID_W, DRUID_H);
+        this.minimap.setup(this.player, DRUID_W, DRUID_H);
     }
 
     // ─── chemin-druid → principale ───────────────────────────────────────────────
@@ -606,23 +360,13 @@ export class Game extends Scene
         const map     = this.make.tilemap({ key: 'map-druid' });
         this.tiledMap = map;
 
-        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
-            map.addTilesetImage(tiledName, textureKey)!
-        ).filter(Boolean);
-
-        const layers: Array<{ name: string; depth: number }> = [
+        const tilesets = loadMapTilesets(map, TILESETS);
+        createTiledLayers(this, map, tilesets, [
             { name: 'Base',   depth: 0 },
             { name: 'Props1', depth: 2 },
             { name: 'props2', depth: 3 },  // minuscule dans le JSON druid
             { name: 'Props3', depth: 4 },
-        ];
-
-        for (const { name, depth } of layers) {
-            const layer = map.createLayer(name, tilesets, 0, 0);
-            if (!layer) continue;
-            layer.setDepth(depth);
-            this.tiledLayers.push(layer);
-        }
+        ], this.tiledLayers);
 
         this.setupCollisionLayer(map, tilesets);
 
@@ -636,7 +380,7 @@ export class Game extends Scene
         this.player.sprite.setPosition(mapW / 2, 90);
 
         // Ombre de bord (haut uniquement)
-        this.addEdgeShadow(mapW, mapH, 'top');
+        addEdgeShadow(this, mapW, mapH, 'top', this.zoneGlows);
 
         // Druide NPC — bas gauche, un peu d'espace du bord
         this.druidNPC = this.add.sprite(130, mapH - 100, 'druid');
@@ -660,7 +404,7 @@ export class Game extends Scene
         this.returnCheminZone = this.add.zone(mapW / 2, 24, 80, 48);
         this.physics.add.existing(this.returnCheminZone);
 
-        this.setupMinimap(mapW, mapH);
+        this.minimap.setup(this.player, mapW, mapH);
     }
 
     // ─── NPC Druide : animation de proximité ─────────────────────────────────────
@@ -683,7 +427,7 @@ export class Game extends Scene
         // Déclenche la cinématique une seule fois quand le joueur est très proche
         if (!this.druidCinematicPlayed && dist < 40) {
             this.druidCinematicPlayed = true;
-            this.checkQuestProgress();
+            this.cinematicCtrl.launchDruidCinematic();
         }
     }
 
@@ -731,23 +475,13 @@ export class Game extends Scene
         const map     = this.make.tilemap({ key: 'map-grotte' });
         this.tiledMap = map;
 
-        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
-            map.addTilesetImage(tiledName, textureKey)!
-        ).filter(Boolean);
-
-        const layers: Array<{ name: string; depth: number }> = [
+        const tilesets = loadMapTilesets(map, TILESETS);
+        createTiledLayers(this, map, tilesets, [
             { name: 'Base',   depth: 0 },
             { name: 'Chemin', depth: 2 },
             { name: 'Props1', depth: 4 },
             { name: 'Props2', depth: 6 },
-        ];
-
-        for (const { name, depth } of layers) {
-            const layer = map.createLayer(name, tilesets, 0, 0);
-            if (!layer) continue;
-            layer.setDepth(depth);
-            this.tiledLayers.push(layer);
-        }
+        ], this.tiledLayers);
 
         const mapW = map.widthInPixels;
         const mapH = map.heightInPixels;
@@ -780,7 +514,7 @@ export class Game extends Scene
         this.returnGrotteZone = this.add.zone(mapW / 2, mapH - 16, 64, 32);
         this.physics.add.existing(this.returnGrotteZone);
 
-        this.setupMinimap(mapW, mapH);
+        this.minimap.setup(this.player, mapW, mapH);
     }
 
     // ─── grotte → principale ──────────────────────────────────────────────────────
@@ -850,188 +584,8 @@ export class Game extends Scene
             this.lastSwitch = this.time.now;
             this.monumentZone.destroy();
             this.monumentZone = null;
-            this.launchCinematic(RITUEL_CINEMATIC);
+            this.cinematicCtrl.launchRituelCinematic();
         }
-    }
-
-    // ─── Portail corrompu (après le rituel raté) ──────────────────────────────────
-
-    /**
-     * Fait apparaître le portail corrompu sur la map :
-     * utilise `portail.png` teinté en violet avec une pulsation rapide.
-     * Un halo animé sur le sol renforce l'effet d'instabilité.
-     */
-    private spawnCorruptedPortal (fromCinematic = false): void
-    {
-        this.sound.play('son_ouverture_portail');
-
-        const px = this.PORTAL_X;
-        const py = this.PORTAL_Y;
-
-        // Halo au sol (cercle violet pulsant) — sous le portail
-        const halo = this.add.graphics().setDepth(9998);
-        halo.fillStyle(0x9900ff, 0.18);
-        halo.fillCircle(0, 0, 55);
-        halo.setPosition(px, py + 10);
-        this.tweens.add({
-            targets:  halo,
-            scaleX:   1.15, scaleY: 1.15,
-            alpha:    { from: 0.5, to: 1 },
-            duration: 380,
-            yoyo:     true,
-            repeat:   -1,
-            ease:     'Sine.easeInOut',
-        });
-        this.zoneGlows.push(halo);
-
-        // Portail dessiné en code (même style que la cinématique)
-        const R = 32; // rayon en world-px (visible ×2.5 zoom = ~80px à l'écran)
-        const gfx = this.add.graphics().setDepth(9999).setPosition(px, py);
-
-        const drawPortal = () => {
-            gfx.clear();
-            for (const { r, a } of [{ r: R * 1.6, a: 0.12 }, { r: R * 1.2, a: 0.22 }, { r: R, a: 0.35 }]) {
-                gfx.fillStyle(0x9900ff, a); gfx.fillCircle(0, 0, r);
-            }
-            gfx.fillStyle(0x0d0018, 0.96); gfx.fillCircle(0, 0, R * 0.62);
-            gfx.lineStyle(3, 0xcc00ff, 1); gfx.strokeCircle(0, 0, R);
-            gfx.lineStyle(1.5, 0xff44ff, 0.75); gfx.strokeCircle(0, 0, R * 0.72);
-            for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2;
-                gfx.lineStyle(1, 0xee00ff, 0.5);
-                gfx.lineBetween(0, 0, Math.cos(a) * R * 0.65, Math.sin(a) * R * 0.65);
-            }
-        };
-        drawPortal();
-
-        // On réutilise gfx comme référence de position pour le collider
-        this.corruptedPortal = this.add.image(px, py, '__DEFAULT').setAlpha(0).setDepth(9999);
-
-        // Rotation continue via timer (Graphics ne supporte pas angle directement sur tweens répétés)
-        let angle = 0;
-        this.time.addEvent({
-            delay: 16, loop: true,
-            callback: () => {
-                if (!gfx.active) return;
-                angle = (angle + 1.8) % 360;
-                gfx.clear();
-                gfx.save();
-                gfx.setPosition(px + Math.cos(Phaser.Math.DegToRad(angle * 0.4)) * 0.5,
-                                py + Math.sin(Phaser.Math.DegToRad(angle * 0.4)) * 0.5);
-                drawPortal();
-                // Pulsation
-                const s = 1 + Math.sin(Phaser.Math.DegToRad(angle * 3)) * 0.06;
-                gfx.setScale(s);
-            },
-        });
-
-        // Flash d'entrée
-        this.cameras.main.flash(400, 100, 0, 100);
-        this.cameras.main.shake(600, 0.018);
-
-        // Délai avant que le portail soit interactif — uniquement après cinématique
-        // (le joueur est encore sur les coordonnées du monument juste après)
-        this.corruptedPortalActiveAt = fromCinematic ? this.time.now + 2500 : 0;
-    }
-
-    /**
-     * Vérifie si le joueur entre dans le portail corrompu.
-     * Lance la transition vers le Monde Parallèle.
-     */
-    private checkCorruptedPortal (): void
-    {
-        if (!this.corruptedPortal || this.currentMapId !== 'principale') return;
-        // Cooldown anti-trigger immédiat après spawn
-        if (this.time.now < this.corruptedPortalActiveAt) return;
-
-        const dist = Phaser.Math.Distance.Between(
-            this.player.sprite.x,   this.player.sprite.y,
-            this.corruptedPortal.x, this.corruptedPortal.y,
-        );
-        if (dist < 28) {
-            // Empêche tout re-trigger pendant la transition
-            this.corruptedPortal = null;
-
-            this.player.freeze();
-
-            // ── Effet glitch ──────────────────────────────────────────────────
-            this.cameras.main.shake(300, 0.04);
-            this.cameras.main.flash(180, 140, 0, 180);
-
-            this.time.delayedCall(200, () => {
-                this.cameras.main.flash(120, 255, 255, 255); // inversion blanche
-            });
-            this.time.delayedCall(340, () => {
-                this.cameras.main.flash(180, 0, 0, 0);       // fondu noir
-            });
-
-            // ── Transition vers le Monde Chaotique ───────────────────────────
-            this.time.delayedCall(620, () => {
-                this.scene.start('ChaosWorld', { fromPortal: true });
-            });
-        }
-    }
-
-    // ─── Y-sort par tuile ─────────────────────────────────────────────────────────
-
-    /**
-     * Remplace un layer Tiled par des sprites individuels, chacun avec
-     * depth = tile.pixelY + tileHeight (bas de la tuile = point de référence Y-sort).
-     * Cela permet au joueur de passer devant ou derrière chaque tile en fonction
-     * de sa position Y relative, exactement comme un Y-sort par entité.
-     */
-    private buildYSortLayer (
-        map:      Phaser.Tilemaps.Tilemap,
-        tilesets: Phaser.Tilemaps.Tileset[],
-        layerName: string,
-    ): void
-    {
-        // Création temporaire du layer pour accéder aux données de tuiles
-        const tilemapLayer = map.createLayer(layerName, tilesets, 0, 0);
-        if (!tilemapLayer) return;
-
-        tilemapLayer.forEachTile((tile: Phaser.Tilemaps.Tile) => {
-            if (tile.index === -1) return;
-
-            const ts = tile.tileset;
-            if (!ts) return;
-
-            // Trouver la clé de texture Phaser correspondant à ce tileset
-            const entry = TILESETS.find(t => t.tiledName === ts.name);
-            if (!entry) return;
-
-            // Position locale du tile dans la feuille de sprites
-            const localId = tile.index - ts.firstgid;
-            const cols    = ts.columns;
-            const tw      = ts.tileWidth;
-            const th      = ts.tileHeight;
-            const fx      = (localId % cols) * tw;
-            const fy      = Math.floor(localId / cols) * th;
-
-            // Enregistre le frame une seule fois dans la texture
-            const frameKey = `ysort_${ts.name}_${localId}`;
-            const tex      = this.textures.get(entry.textureKey);
-            if (!tex.has(frameKey)) {
-                tex.add(frameKey, 0, fx, fy, tw, th);
-            }
-
-            // Crée le sprite centré sur la tuile
-            const img = this.add.image(
-                tile.pixelX + tw / 2,
-                tile.pixelY + th / 2,
-                entry.textureKey,
-                frameKey,
-            );
-            img.setFlipX(tile.flipX);
-            img.setFlipY(tile.flipY);
-            // Depth = bas de la tuile → Y-sort correct avec le joueur
-            img.setDepth(tile.pixelY + th);
-
-            this.ysortSprites.push(img);
-        });
-
-        // Supprime le layer temporaire (remplacé par les sprites individuels)
-        tilemapLayer.destroy();
     }
 
     // ─── Livre sacré ──────────────────────────────────────────────────────────────
@@ -1089,81 +643,17 @@ export class Game extends Scene
         this.sound.play('son_recup_item');
 
         // Faire disparaître immédiatement tous les ennemis restants
-        this.enemyColliders.forEach(c => c.destroy());
-        this.enemyColliders = [];
-        this.enemies.forEach(e => e.destroy());
-        this.enemies = [];
+        this.enemyMgr.clear();
 
         if (!gameConfig.inventory.includes('sacred_book')) {
             gameConfig.inventory.push('sacred_book');
         }
         EventBus.emit('item-pickup', 'sacred_book');
 
-        this.launchCinematic(BOOK_CINEMATIC);
+        this.cinematicCtrl.launchBookCinematic();
     }
 
-    // ─── Minimap ──────────────────────────────────────────────────────────────────
-
-    private setupMinimap (mapW: number, mapH: number): void
-    {
-        this.destroyMinimap();
-
-        const R  = 90;                  // rayon du cercle en pixels écran
-        const M  = 20;                  // marge depuis le coin bas-gauche
-        const S  = R * 2;               // taille du viewport carré
-        const H  = this.scale.height;
-
-        // ── Caméra minimap (bas-gauche) ───────────────────────────────────────
-        this.miniCam = this.cameras.add(M, H - M - S, S, S);
-        this.miniCam.setZoom(0.3);
-        this.miniCam.setBounds(0, 0, mapW, mapH);
-        this.miniCam.setBackgroundColor(0x080c18);
-        this.miniCam.startFollow(this.player.sprite, true);
-
-        // ── Masque circulaire via Filter (Phaser 4 WebGL) ─────────────────────
-        // Texture canvas : cercle blanc (alpha=1) sur fond transparent (alpha=0)
-        const maskKey = '__minimap_circle_mask__';
-        if (this.textures.exists(maskKey)) this.textures.remove(maskKey);
-        const canvas  = document.createElement('canvas');
-        canvas.width  = S;
-        canvas.height = S;
-        const ctx = canvas.getContext('2d')!;
-        ctx.clearRect(0, 0, S, S);
-        ctx.fillStyle = 'white';
-        ctx.beginPath();
-        ctx.arc(R, R, R, 0, Math.PI * 2);
-        ctx.fill();
-        this.textures.addCanvas(maskKey, canvas);
-        this.miniCam.filters.internal.addMask(maskKey);
-
-        // ── Cacher le sprite joueur, remplacé par un point ────────────────────
-        this.miniCam.ignore(this.player.sprite);
-        this.miniCam.ignore(this.player.projectiles);
-        for (const bar of this.player.hpObjects) this.miniCam.ignore(bar);
-
-        // Point joueur en espace monde (suivi dans update)
-        this.miniDot = this.add
-            .rectangle(this.player.sprite.x, this.player.sprite.y, 14, 14, 0xff4444)
-            .setDepth(99999);
-        this.cameras.main.ignore(this.miniDot);
-
-        // Marqueur de quête : croix dorée, visible miniCam uniquement
-        // Bras de 50px monde (≈15px écran au zoom 0.3), épaisseur 18px
-        const ARM = 22; const THK = 5;
-        this.miniMarker = this.add.graphics().setDepth(99998).setVisible(false);
-        // Contour sombre pour la lisibilité
-        this.miniMarker.fillStyle(0x000000, 0.7);
-        this.miniMarker.fillRect(-(ARM + 3), -(THK + 3), (ARM + 3) * 2, (THK + 3) * 2);
-        this.miniMarker.fillRect(-(THK + 3), -(ARM + 3), (THK + 3) * 2, (ARM + 3) * 2);
-        // Croix dorée
-        this.miniMarker.fillStyle(0xffdd00, 1);
-        this.miniMarker.fillRect(-ARM, -THK, ARM * 2, THK * 2);
-        this.miniMarker.fillRect(-THK, -ARM, THK * 2, ARM * 2);
-        this.cameras.main.ignore(this.miniMarker);
-
-        // La bordure circulaire est gérée en CSS (App.vue .minimap-frame)
-        // pour éviter les problèmes de clipping du filtre masque de la miniCam.
-    }
+    // ─── Marqueur de quête (minimap) ─────────────────────────────────────────────
 
     /**
      * Retourne la position monde du prochain objectif de quête à afficher
@@ -1191,7 +681,6 @@ export class Game extends Scene
                 if (map === 'principale'   && this.grotteZone)         return xy(this.grotteZone);
                 if (map === 'chemin-druid' && this.returnVillageZone)  return xy(this.returnVillageZone);
                 if (map === 'druide'       && this.returnCheminZone)   return xy(this.returnCheminZone);
-                // Dans la grotte : déjà à destination, pas de marqueur
                 return null;
 
             // ── Retourner voir le druide avec le livre ────────────────────────
@@ -1213,9 +702,8 @@ export class Game extends Scene
             // ── Entrer dans le portail corrompu ───────────────────────────────
             case 'enter_chaos_portal':
                 if (map === 'principale')
-                    return this.corruptedPortal
-                        ? xy(this.corruptedPortal)
-                        : { x: this.PORTAL_X, y: this.PORTAL_Y };
+                    return this.portalMgr.position
+                        ?? { x: this.PORTAL_X, y: this.PORTAL_Y };
                 if (map === 'chemin-druid' && this.returnVillageZone)  return xy(this.returnVillageZone);
                 if (map === 'druide'       && this.returnCheminZone)   return xy(this.returnCheminZone);
                 if (map === 'grotte'       && this.returnGrotteZone)   return xy(this.returnGrotteZone);
@@ -1225,23 +713,11 @@ export class Game extends Scene
         return null;
     }
 
-    private destroyMinimap (): void
-    {
-        if (this.miniCam)     { this.cameras.remove(this.miniCam);  this.miniCam     = null; }
-        if (this.miniFrame)   { this.miniFrame.destroy();           this.miniFrame   = null; }
-        if (this.miniDot)     { this.miniDot.destroy();             this.miniDot     = null; }
-        if (this.miniMarker)  { this.miniMarker.destroy();          this.miniMarker  = null; }
-        if (this.miniOverlay) { this.miniOverlay.destroy();         this.miniOverlay = null; }
-        if (this.textures.exists('__minimap_circle_mask__')) {
-            this.textures.remove('__minimap_circle_mask__');
-        }
-    }
-
     // ─── Nettoyage ────────────────────────────────────────────────────────────────
 
     private destroyCurrentMap (): void
     {
-        this.destroyMinimap();
+        this.minimap.destroy();
         // Collider de map (doit être détruit avant les layers)
         if (this.mapCollider) { this.mapCollider.destroy(); this.mapCollider = null; }
         this.collisionLayer = null;
@@ -1260,8 +736,8 @@ export class Game extends Scene
             this.genMap.destroy();
             this.genMap = null;
         }
-        // Zones d'interaction
-        if (this.corruptedPortal) { this.corruptedPortal.destroy(); this.corruptedPortal = null; }
+        // Portail corrompu
+        this.portalMgr.destroy();
         for (const key of ['druidZone', 'druidExitZone', 'returnVillageZone', 'returnCheminZone', 'grotteZone', 'returnGrotteZone', 'monumentZone'] as const) {
             if (this[key]) { this[key]!.destroy(); this[key] = null; }
         }
@@ -1274,10 +750,7 @@ export class Game extends Scene
         this.druidNearPlayer      = false;
         this.druidCinematicPlayed = false;
         // Ennemis
-        this.enemyColliders.forEach(c => c.destroy());
-        this.enemyColliders = [];
-        this.enemies.forEach(e => e.destroy());
-        this.enemies = [];
+        this.enemyMgr.clear();
         // Livre sacré
         if (this.bookSprite) { this.bookSprite.destroy(); this.bookSprite = null; }
         this.bookPickedUp = false;
