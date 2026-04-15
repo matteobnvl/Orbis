@@ -11,16 +11,18 @@ import { DRUIDE_SUCCESS_CINEMATIC } from '../cinematics/druide-success';
 import type { CinematicConfig }     from '../cinematics/types';
 import {INTRO_CINEMATIC} from "../cinematics/intro.ts";
 
-// Taille de la map Tiled : 100×100 tiles de 16px
-const MAP_W = 100 * 16;
-const MAP_H = 100 * 16;
+// Taille de la map Tiled : 60×60 tiles de 16px
+const MAP_W = 60 * 16;
+const MAP_H = 60 * 16;
 
 // Noms des tilesets tels qu'ils apparaissent dans Tiled (attribut name= des tsx)
 const TILESETS: Array<{ tiledName: string; textureKey: string }> = [
-    { tiledName: 'Modern_Exteriors_Complete_Tileset', textureKey: 'ts_modern'  },
-    { tiledName: 'Terrain',                           textureKey: 'ts_terrain' },
-    { tiledName: '11_Camping_16x16',                  textureKey: 'ts_camping' },
-    { tiledName: 'ferme',                             textureKey: 'ts_ferme'   },
+    { tiledName: 'Modern_Exteriors_Complete_Tileset', textureKey: 'ts_modern'   },
+    { tiledName: 'Terrain',                           textureKey: 'ts_terrain'  },
+    { tiledName: '11_Camping_16x16',                  textureKey: 'ts_camping'  },
+    { tiledName: 'ferme',                             textureKey: 'ts_ferme'    },
+    { tiledName: 'Museum_room_3_layer_2',             textureKey: 'ts_museum3'  },
+    { tiledName: 'Museum_room_1_layer_2',             textureKey: 'ts_museum1'  },
 ];
 
 // Taille de la map chemin-druid : 20×40 tiles
@@ -31,9 +33,10 @@ export class Game extends Scene
 {
     private player!:      Player;
     private genMap:       MapGenerator | null = null;
-    private currentMapId: 'principale' | 'chemin-druid' | 'druide' = 'principale';
+    private currentMapId: 'principale' | 'chemin-druid' | 'druide' | 'grotte' = 'principale';
 
     private tiledLayers:  (Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer)[] = [];
+    private ysortSprites: Phaser.GameObjects.Image[] = [];
     private tiledMap:     Phaser.Tilemaps.Tilemap | null = null;
 
     // Zones de transition
@@ -41,11 +44,16 @@ export class Game extends Scene
     private returnVillageZone: Phaser.GameObjects.Zone | null = null;
     private druidExitZone:     Phaser.GameObjects.Zone | null = null;
     private returnCheminZone:  Phaser.GameObjects.Zone | null = null;
+    private grotteZone:        Phaser.GameObjects.Zone | null = null;
+    private returnGrotteZone:  Phaser.GameObjects.Zone | null = null;
     // Halos visuels des zones
     private zoneGlows:         Phaser.GameObjects.Graphics[] = [];
     // Cooldown anti-double-tp (ms)
     private lastSwitch = 0;
     private readonly SWITCH_CD = 600;
+    // Collider physique de la map active
+    private mapCollider: Phaser.Physics.Arcade.Collider | null = null;
+
     // NPC Druide
     private druidNPC:          Phaser.GameObjects.Sprite | null = null;
     private druidNPCTimer:     Phaser.Time.TimerEvent  | null = null;
@@ -58,6 +66,7 @@ export class Game extends Scene
     create (): void
     {
         const questId = gameConfig.currentQuestId;
+
 
         // La map principale est toujours construite en premier :
         // c'est elle qui instancie le joueur et branche la caméra.
@@ -91,6 +100,8 @@ export class Game extends Scene
         this.checkDruidExitZone();
         this.checkReturnCheminZone();
         this.checkDruidNPCProximity();
+        this.checkGrotteZone();
+        this.checkReturnGrotteZone();
     }
 
     // ─── Cinématique ──────────────────────────────────────────────────────────
@@ -176,24 +187,27 @@ export class Game extends Scene
             map.addTilesetImage(tiledName, textureKey)!
         ).filter(Boolean);
 
-        // Couches du sol et décorations (sous le joueur)
-        const layerOrder: Array<{ name: string; depth: number }> = [
-            { name: 'Base',          depth: 0  },
-            { name: 'Herbe',         depth: 1  },
-            { name: 'props1',        depth: 2  },
-            { name: 'props2',        depth: 3  },
-            { name: 'arbre_couche_1',depth: 5  },
-            { name: 'arbre_couche_2',depth: 8  },
-            // arbre_couche_3 & 4 passent AU-DESSUS du joueur (depth > 10)
-            { name: 'arbre_couche_3',depth: 12 },
-            { name: 'arbre_couche_4',depth: 14 },
-        ];
-
-        for (const { name, depth } of layerOrder) {
+        // Couches statiques du sol
+        for (const { name, depth } of [
+            { name: 'Base',       depth: 0 },
+            { name: 'base arbre', depth: 2 },
+        ] as Array<{ name: string; depth: number }>) {
             const layer = map.createLayer(name, tilesets, 0, 0);
             if (!layer) continue;
             layer.setDepth(depth);
             this.tiledLayers.push(layer);
+        }
+
+        // Y-sort : 'arbre' → sprites individuels avec depth = pied de la tuile
+        // Le joueur a depth = sprite.y → il passe devant/derrière chaque arbre
+        // selon sa position relative (nord = derrière, sud = devant).
+        this.buildYSortLayer(map, tilesets, 'arbre');
+
+        // 'arbre fin' (cimes / bordures hautes) : toujours AU-DESSUS du joueur
+        const arbreFin = map.createLayer('arbre fin', tilesets, 0, 0);
+        if (arbreFin) {
+            arbreFin.setDepth(10000);
+            this.tiledLayers.push(arbreFin);
         }
 
         // Bounds caméra + physique
@@ -212,9 +226,15 @@ export class Game extends Scene
         }
         this.cameras.main.setZoom(2.5);
 
-        // Zone d'interaction vers le chemin du druide (~200px à droite du spawn)
-        // Ajuste spawnX + 200 selon ta map
+        this.setupCollisionLayer(map, tilesets);
+
+        // Zone druide (~200px à droite du spawn)
         this.spawnDruidZone(spawnX + 200, spawnY);
+
+        // Zone grotte : haut-gauche de la map
+        this.grotteZone = this.add.zone(48, 48, 32, 32);
+        this.physics.add.existing(this.grotteZone);
+        this.addZoneGlow(48, 48);
     }
 
     // ─── Map générée (biome sélectionné via portail) ─────────────────────────────
@@ -328,6 +348,8 @@ export class Game extends Scene
             this.tiledLayers.push(layer);
         }
 
+        this.setupCollisionLayer(map, tilesets);
+
         this.physics.world.setBounds(0, 0, DRUID_W, DRUID_H);
         this.cameras.main.setBounds(0, 0, DRUID_W, DRUID_H);
         this.cameras.main.setZoom(this.scale.width / DRUID_W);
@@ -396,7 +418,7 @@ export class Game extends Scene
         const layers: Array<{ name: string; depth: number }> = [
             { name: 'Base',   depth: 0 },
             { name: 'Props1', depth: 2 },
-            { name: 'Props2', depth: 3 },
+            { name: 'props2', depth: 3 },  // minuscule dans le JSON druid
             { name: 'Props3', depth: 4 },
         ];
 
@@ -406,6 +428,8 @@ export class Game extends Scene
             layer.setDepth(depth);
             this.tiledLayers.push(layer);
         }
+
+        this.setupCollisionLayer(map, tilesets);
 
         const mapW = map.widthInPixels;
         const mapH = map.heightInPixels;
@@ -487,10 +511,163 @@ export class Game extends Scene
         this.buildGeneratedMap(biome);
     }
 
+    // ─── principale → grotte ─────────────────────────────────────────────────────
+
+    private checkGrotteZone (): void
+    {
+        if (!this.grotteZone || this.currentMapId !== 'principale') return;
+        if (this.time.now - this.lastSwitch < this.SWITCH_CD) return;
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x, this.player.sprite.y,
+            this.grotteZone.x,    this.grotteZone.y,
+        );
+        if (dist < 24) { this.lastSwitch = this.time.now; this.buildGrotteMap(); }
+    }
+
+    private buildGrotteMap (): void
+    {
+        this.destroyCurrentMap();
+        this.currentMapId = 'grotte';
+
+        const map     = this.make.tilemap({ key: 'map-grotte' });
+        this.tiledMap = map;
+
+        const tilesets = TILESETS.map(({ tiledName, textureKey }) =>
+            map.addTilesetImage(tiledName, textureKey)!
+        ).filter(Boolean);
+
+        const layers: Array<{ name: string; depth: number }> = [
+            { name: 'Base',   depth: 0 },
+            { name: 'Chemin', depth: 2 },
+            { name: 'Props1', depth: 4 },
+            { name: 'Props2', depth: 6 },
+        ];
+
+        for (const { name, depth } of layers) {
+            const layer = map.createLayer(name, tilesets, 0, 0);
+            if (!layer) continue;
+            layer.setDepth(depth);
+            this.tiledLayers.push(layer);
+        }
+
+        const mapW = map.widthInPixels;
+        const mapH = map.heightInPixels;
+        this.physics.world.setBounds(0, 0, mapW, mapH);
+        this.cameras.main.setBounds(0, 0, mapW, mapH);
+        this.cameras.main.setZoom(2.5);
+
+        // Spawn en bas de la grotte (entrée)
+        this.player.sprite.setPosition(mapW / 2, mapH - 48);
+
+        this.setupCollisionLayer(map, tilesets);
+
+        // Zone de retour vers la map principale (bas de la grotte)
+        this.returnGrotteZone = this.add.zone(mapW / 2, mapH - 16, 64, 32);
+        this.physics.add.existing(this.returnGrotteZone);
+        this.addZoneGlow(mapW / 2, mapH - 16);
+    }
+
+    // ─── grotte → principale ──────────────────────────────────────────────────────
+
+    private checkReturnGrotteZone (): void
+    {
+        if (!this.returnGrotteZone || this.currentMapId !== 'grotte') return;
+        if (this.time.now - this.lastSwitch < this.SWITCH_CD) return;
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x,       this.player.sprite.y,
+            this.returnGrotteZone.x,    this.returnGrotteZone.y,
+        );
+        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap(); }
+    }
+
+    // ─── Collisions ───────────────────────────────────────────────────────────────
+
+    /**
+     * Crée le layer 'Collision', active la physique sur toutes les tuiles non-vides,
+     * le rend invisible, et branche le collider arcade avec le joueur.
+     */
+    private setupCollisionLayer (map: Phaser.Tilemaps.Tilemap, tilesets: Phaser.Tilemaps.Tileset[]): void
+    {
+        const col = map.createLayer('Collision', tilesets, 0, 0);
+        if (!col) return;
+
+        col.setVisible(false);
+        col.setCollisionByExclusion([-1]);
+        this.mapCollider = this.physics.add.collider(this.player.sprite, col);
+        this.tiledLayers.push(col);
+    }
+
+    // ─── Y-sort par tuile ─────────────────────────────────────────────────────────
+
+    /**
+     * Remplace un layer Tiled par des sprites individuels, chacun avec
+     * depth = tile.pixelY + tileHeight (bas de la tuile = point de référence Y-sort).
+     * Cela permet au joueur de passer devant ou derrière chaque tile en fonction
+     * de sa position Y relative, exactement comme un Y-sort par entité.
+     */
+    private buildYSortLayer (
+        map:      Phaser.Tilemaps.Tilemap,
+        tilesets: Phaser.Tilemaps.Tileset[],
+        layerName: string,
+    ): void
+    {
+        // Création temporaire du layer pour accéder aux données de tuiles
+        const tilemapLayer = map.createLayer(layerName, tilesets, 0, 0);
+        if (!tilemapLayer) return;
+
+        tilemapLayer.forEachTile((tile: Phaser.Tilemaps.Tile) => {
+            if (tile.index === -1) return;
+
+            const ts = tile.tileset;
+            if (!ts) return;
+
+            // Trouver la clé de texture Phaser correspondant à ce tileset
+            const entry = TILESETS.find(t => t.tiledName === ts.name);
+            if (!entry) return;
+
+            // Position locale du tile dans la feuille de sprites
+            const localId = tile.index - ts.firstgid;
+            const cols    = ts.columns;
+            const tw      = ts.tileWidth;
+            const th      = ts.tileHeight;
+            const fx      = (localId % cols) * tw;
+            const fy      = Math.floor(localId / cols) * th;
+
+            // Enregistre le frame une seule fois dans la texture
+            const frameKey = `ysort_${ts.name}_${localId}`;
+            const tex      = this.textures.get(entry.textureKey);
+            if (!tex.has(frameKey)) {
+                tex.add(frameKey, 0, fx, fy, tw, th);
+            }
+
+            // Crée le sprite centré sur la tuile
+            const img = this.add.image(
+                tile.pixelX + tw / 2,
+                tile.pixelY + th / 2,
+                entry.textureKey,
+                frameKey,
+            );
+            img.setFlipX(tile.flipX);
+            img.setFlipY(tile.flipY);
+            // Depth = bas de la tuile → Y-sort correct avec le joueur
+            img.setDepth(tile.pixelY + th);
+
+            this.ysortSprites.push(img);
+        });
+
+        // Supprime le layer temporaire (remplacé par les sprites individuels)
+        tilemapLayer.destroy();
+    }
+
     // ─── Nettoyage ────────────────────────────────────────────────────────────────
 
     private destroyCurrentMap (): void
     {
+        // Collider de map (doit être détruit avant les layers)
+        if (this.mapCollider) { this.mapCollider.destroy(); this.mapCollider = null; }
+        // Sprites Y-sort individuels (arbre layer)
+        this.ysortSprites.forEach(s => s.destroy());
+        this.ysortSprites = [];
         // Tiled map
         this.tiledLayers.forEach(l => l.destroy());
         this.tiledLayers = [];
@@ -504,7 +681,7 @@ export class Game extends Scene
             this.genMap = null;
         }
         // Zones d'interaction
-        for (const key of ['druidZone', 'druidExitZone', 'returnVillageZone', 'returnCheminZone'] as const) {
+        for (const key of ['druidZone', 'druidExitZone', 'returnVillageZone', 'returnCheminZone', 'grotteZone', 'returnGrotteZone'] as const) {
             if (this[key]) { this[key]!.destroy(); this[key] = null; }
         }
         // Halos

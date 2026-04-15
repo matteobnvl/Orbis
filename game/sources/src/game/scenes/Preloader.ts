@@ -73,10 +73,13 @@ export class Preloader extends Scene
         this.load.tilemapTiledJSON('map-principale',    'maps/map-principale/map.json');
         this.load.tilemapTiledJSON('map-chemin-druid',  'maps/map-chemin-druid/chemin_druid.json');
         this.load.tilemapTiledJSON('map-druid',         'maps/map-druid/druid.json');
-        this.load.image('ts_modern',  'maps/tilesset/Modern_Exteriors_Complete_Tileset.png');
-        this.load.image('ts_terrain', 'maps/tilesset/1_Terrains_and_Fences_16x16.png');
-        this.load.image('ts_camping', 'maps/tilesset/11_Camping_16x16.png');
-        this.load.image('ts_ferme',   'maps/tilesset/0_Complete_Tileset_16x16.png');
+        this.load.tilemapTiledJSON('map-grotte',        'maps/map-grotte/grotte.json');
+        this.load.image('ts_modern',   'maps/tilesset/Modern_Exteriors_Complete_Tileset.png');
+        this.load.image('ts_terrain',  'maps/tilesset/1_Terrains_and_Fences_16x16.png');
+        this.load.image('ts_camping',  'maps/tilesset/11_Camping_16x16.png');
+        this.load.image('ts_ferme',    'maps/tilesset/0_Complete_Tileset_16x16.png');
+        this.load.image('ts_museum3',  'maps/tilesset/Museum_room_3_layer_2.png');
+        this.load.image('ts_museum1',  'maps/tilesset/Museum_room_1_layer_2.png');
     }
 
     create (): void
