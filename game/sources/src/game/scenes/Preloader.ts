@@ -19,6 +19,12 @@ export class Preloader extends Scene
         this.load.image('portail',         'element/portal/portail.png');
         this.load.image('portail_opening', 'element/portal/portail_opening.png');
 
+        // ── Ennemis ──────────────────────────────────────────────────────────────
+        this.load.spritesheet('skeleton', 'enemys/skeleton.png', {
+            frameWidth:  16,
+            frameHeight: 32,
+        });
+
         // ── Tiles de sol ─────────────────────────────────────────────────────────
         this.load.image('tile_grass',    'map/grass/grass.png');
         this.load.image('tile_grass_v1', 'map/grass/grass_v1.png');

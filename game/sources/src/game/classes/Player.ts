@@ -192,7 +192,6 @@ export class Player
 
         const vx = goRight ? PapiConfig.speed : goLeft ? -PapiConfig.speed : 0;
         const vy = goDown  ? PapiConfig.speed : goUp   ? -PapiConfig.speed : 0;
-
         this.sprite.setVelocity(vx, vy);
 
         if      (goRight) this.facing = Direction.Right;
@@ -211,7 +210,13 @@ export class Player
         const wantsAttack = Phaser.Input.Keyboard.JustDown(b) || this.pendingAttack;
         this.pendingAttack = false;
 
-        if (wantsAttack && now >= this.attackCooldown && gameConfig.flags['druid_taught_power']) {
+        // Peut tirer si le flag est positionné OU si on est déjà à la quête 2+
+        // (le flag peut ne pas être persisté pour les anciennes parties)
+        const qId = gameConfig.currentQuestId;
+        const hasLearnedPower = gameConfig.flags['druid_taught_power']
+            || (qId !== null && qId !== 'seek_eldran');
+
+        if (wantsAttack && now >= this.attackCooldown && hasLearnedPower) {
             this.attackCooldown = now + ATTACK_CD_MS;
             this.fireCircle();
         }

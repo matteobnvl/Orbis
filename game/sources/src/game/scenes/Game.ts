@@ -3,6 +3,9 @@ import * as Phaser                  from 'phaser';
 import { EventBus }                 from '../EventBus';
 import { Player }                   from '../classes/Player';
 import { MapGenerator }             from '../classes/MapGenerator';
+import { Skeleton }                 from '../classes/Skeleton';
+import { SkeletonBoss }             from '../classes/SkeletonBoss';
+import type { Enemy }               from '../classes/Enemy';
 import { Biome }                    from '../constants/biomes';
 import { gameConfig }               from '../gameConfig';
 import { DRUIDE_CINEMATIC }         from '../cinematics/druide';
@@ -11,6 +14,9 @@ import { DRUIDE_SUCCESS_CINEMATIC } from '../cinematics/druide-success';
 import type { CinematicConfig }     from '../cinematics/types';
 import { INTRO_CINEMATIC }   from '../cinematics/intro.ts';
 import { RITUEL_CINEMATIC }  from '../cinematics/rituel.ts';
+import { BOOK_CINEMATIC } from '../cinematics/book';
+
+const PROJECTILE_DAMAGE = 20; // dégâts d'un cercle de puissance sur un ennemi
 
 // Taille de la map Tiled : 60×60 tiles de 16px
 const MAP_W = 60 * 16;
@@ -59,7 +65,9 @@ export class Game extends Scene
     private lastSwitch = 0;
     private readonly SWITCH_CD = 600;
     // Collider physique de la map active
-    private mapCollider: Phaser.Physics.Arcade.Collider | null = null;
+    private mapCollider:    Phaser.Physics.Arcade.Collider | null = null;
+    // Layer de collision actif (partagé avec les ennemis)
+    private collisionLayer: Phaser.Tilemaps.TilemapLayer   | null = null;
 
     // NPC Druide
     private druidNPC:          Phaser.GameObjects.Sprite | null = null;
@@ -67,6 +75,14 @@ export class Game extends Scene
     private druidFrameIdx      = 0;
     private druidNearPlayer        = false;
     private druidCinematicPlayed   = false;
+
+    // Ennemis actifs
+    private enemies:        Enemy[]                          = [];
+    private enemyColliders: Phaser.Physics.Arcade.Collider[] = [];
+
+    // Livre sacré (grotte)
+    private bookSprite:   Phaser.GameObjects.Graphics | null = null;
+    private bookPickedUp = false;
 
     constructor () { super('Game'); }
 
@@ -89,16 +105,8 @@ export class Game extends Scene
             this.player.freeze();
             this.listenCinematicEvents();
             this.scene.launch('CinematicScene', INTRO_CINEMATIC);
-
-        } else if (questId === 'find_sacred_book') {
-            // ── Quête 2 : le joueur a déjà vu le druide ──────────────────────
-            // On rebascule directement sur la map du druide, cinématique déjà vue.
-            this.buildDruideMap();
-            this.druidCinematicPlayed = true;
-
         }
-        // Tous les autres questId (seek_eldran, monument_ritual…) :
-        // map principale, pas de cinématique — le joueur reprend là où il était.
+        // Tous les autres questId : map principale, le joueur reprend où il était.
 
         EventBus.on('biome-select', this.onBiomeSelect, this);
         EventBus.emit('current-scene-ready', this);
@@ -116,6 +124,73 @@ export class Game extends Scene
         this.checkReturnGrotteZone();
         this.checkMonumentZone();
         this.checkCorruptedPortal();
+        this.updateEnemies();
+        this.checkBookPickup();
+    }
+
+    // ─── Ennemis ──────────────────────────────────────────────────────────────
+
+    private updateEnemies (): void
+    {
+        const px = this.player.sprite.x;
+        const py = this.player.sprite.y;
+        for (const enemy of this.enemies) {
+            if (enemy.isAlive) enemy.update(px, py);
+        }
+    }
+
+    /** Ajoute un ennemi dans la scène avec ses deux overlaps (projectile + contact). */
+    private spawnEnemy (enemy: Enemy): void
+    {
+        const c1 = this.physics.add.overlap(
+            this.player.projectiles,
+            enemy.sprite,
+            (a, b) => {
+                const isAProj = this.player.projectiles.contains(a as Phaser.GameObjects.GameObject);
+                const proj    = (isAProj ? a : b) as Phaser.Physics.Arcade.Image;
+                if (!proj.active || !enemy.isAlive) return;
+                proj.destroy();
+                enemy.takeDamage(PROJECTILE_DAMAGE);
+            },
+            undefined,
+            this,
+        );
+
+        const c2 = this.physics.add.overlap(
+            this.player.sprite,
+            enemy.sprite,
+            () => {
+                if (enemy.isAlive && enemy.tryAttack(this.time.now)) {
+                    this.player.takeDamage(enemy.damage);
+                }
+            },
+            undefined,
+            this,
+        );
+
+        // Collisions avec le layer physique + ligne de vue
+        if (this.collisionLayer) {
+            const c3 = this.physics.add.collider(enemy.sprite, this.collisionLayer);
+            this.enemyColliders.push(c3);
+            enemy.losBlocker = this.collisionLayer;
+        }
+
+        this.enemies.push(enemy);
+        this.enemyColliders.push(c1, c2);
+    }
+
+    private spawnGrotteEnemies (): void
+    {
+        const boss = new SkeletonBoss(this, 243, 438, (x, y) => {
+            this.spawnEnemy(new Skeleton(this, x, y));
+        });
+        boss.onDeathCallback = () => {
+            gameConfig.flags['grotte_boss_killed'] = true;
+            const bookFound = gameConfig.flags['quest_book_found'] === true
+                           || gameConfig.inventory.includes('sacred_book');
+            if (!bookFound) this.spawnBook(248, 63);
+        };
+        this.spawnEnemy(boss);
     }
 
     // ─── Cinématique ──────────────────────────────────────────────────────────
@@ -136,15 +211,16 @@ export class Game extends Scene
         const hasBook = gameConfig.flags['quest_book_found'] === true
                      || gameConfig.inventory.includes('sacred_book');
 
-        if (questId !== 'find_sacred_book') {
-            // Quête 1 : première visite → cinématique d'introduction du Druide
-            this.launchCinematic(DRUIDE_CINEMATIC);
-        } else if (hasBook) {
-            // Quête 2 avec le livre → cinématique succès
-            this.launchCinematic(DRUIDE_SUCCESS_CINEMATIC);
+        if (questId === 'find_sacred_book' || questId === 'return_to_druid') {
+            // Quête 2 : chercher / rapporter le livre
+            if (hasBook) {
+                this.launchCinematic(DRUIDE_SUCCESS_CINEMATIC);
+            } else {
+                this.launchCinematic(DRUIDE_ANGRY_CINEMATIC);
+            }
         } else {
-            // Quête 2 sans le livre → cinématique colère
-            this.launchCinematic(DRUIDE_ANGRY_CINEMATIC);
+            // Quête 1 ou début de partie → cinématique d'introduction du Druide
+            this.launchCinematic(DRUIDE_CINEMATIC);
         }
     }
 
@@ -199,7 +275,7 @@ export class Game extends Scene
     // ─── Privé ──────────────────────────────────────────────────────────────────
     // ─── Map Tiled ───────────────────────────────────────────────────────────────
 
-    private buildTiledMap (): void
+    private buildTiledMap (fromGrotte = false): void
     {
         this.destroyCurrentMap();
         this.currentMapId = 'principale';
@@ -239,15 +315,21 @@ export class Game extends Scene
         this.physics.world.setBounds(0, 0, MAP_W, MAP_H);
         this.cameras.main.setBounds(0, 0, MAP_W, MAP_H);
 
-        // Spawn joueur au centre si première création, sinon réutiliser
         const spawnX = MAP_W / 2;
         const spawnY = MAP_H / 2;
+
+        // Coordonnées de l'entrée grotte (identiques à la zone créée plus bas)
+        const grotteX = spawnX - 270;
+        const grotteY = 25;
 
         if (!this.player) {
             this.player = new Player(this, spawnX, spawnY);
             this.cameras.main.startFollow(this.player.sprite, true, 0.08, 0.08);
         } else {
-            this.player.sprite.setPosition(spawnX, spawnY);
+            // En sortie de grotte : spawn juste sous le cercle d'entrée
+            const px = fromGrotte ? grotteX : spawnX;
+            const py = fromGrotte ? grotteY + 50 : spawnY;
+            this.player.sprite.setPosition(px, py);
         }
         this.cameras.main.setZoom(2.5);
 
@@ -255,11 +337,12 @@ export class Game extends Scene
 
         // Zone druide (~200px à droite du spawn)
         this.spawnDruidZone(spawnX + 200, spawnY);
-
-        // Zone grotte : haut-gauche de la map
-        this.grotteZone = this.add.zone(48, 48, 32, 32);
+        this.grotteZone = this.add.zone(grotteX, grotteY, 32, 32);
         this.physics.add.existing(this.grotteZone);
-        this.addZoneGlow(48, 48);
+        const grotteQId = gameConfig.currentQuestId;
+        if (grotteQId && grotteQId !== 'seek_eldran') {
+            this.addZoneGlow(grotteX, grotteY);
+        }
 
         // Zone monument : quête monument_ritual → interaction déclenche le rituel
         const questId = gameConfig.currentQuestId;
@@ -552,6 +635,9 @@ export class Game extends Scene
     {
         if (!this.grotteZone || this.currentMapId !== 'principale') return;
         if (this.time.now - this.lastSwitch < this.SWITCH_CD) return;
+        // Bloqué en quête 1 (avant d'avoir parlé au druide)
+        const qId = gameConfig.currentQuestId;
+        if (!qId || qId === 'seek_eldran') return;
         const dist = Phaser.Math.Distance.Between(
             this.player.sprite.x, this.player.sprite.y,
             this.grotteZone.x,    this.grotteZone.y,
@@ -596,6 +682,22 @@ export class Game extends Scene
 
         this.setupCollisionLayer(map, tilesets);
 
+        const grotteQuestId = gameConfig.currentQuestId;
+        
+        const bossKilled = gameConfig.flags['grotte_boss_killed'] === true;
+        const bookFound  = gameConfig.flags['quest_book_found'] === true
+                        || gameConfig.inventory.includes('sacred_book');
+
+        // Boss uniquement pendant la quête du livre et s'il n'a pas encore été tué
+        if (grotteQuestId === 'find_sacred_book' && !bossKilled) {
+            this.spawnGrotteEnemies();
+        }
+
+        // Livre sacré : visible seulement après la mort du boss et avant récupération
+        if (grotteQuestId === 'find_sacred_book' && bossKilled && !bookFound) {
+            this.spawnBook(248, 63);
+        }
+
         // Zone de retour vers la map principale (bas de la grotte)
         this.returnGrotteZone = this.add.zone(mapW / 2, mapH - 16, 64, 32);
         this.physics.add.existing(this.returnGrotteZone);
@@ -612,7 +714,7 @@ export class Game extends Scene
             this.player.sprite.x,       this.player.sprite.y,
             this.returnGrotteZone.x,    this.returnGrotteZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap(); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap(true); }
     }
 
     // ─── Collisions ───────────────────────────────────────────────────────────────
@@ -628,6 +730,7 @@ export class Game extends Scene
 
         col.setVisible(false);
         col.setCollisionByExclusion([-1]);
+        this.collisionLayer = col as Phaser.Tilemaps.TilemapLayer;
         this.mapCollider = this.physics.add.collider(this.player.sprite, col);
         this.tiledLayers.push(col);
     }
@@ -851,12 +954,73 @@ export class Game extends Scene
         tilemapLayer.destroy();
     }
 
+    // ─── Livre sacré ──────────────────────────────────────────────────────────────
+
+    private spawnBook (x: number, y: number): void
+    {
+        const g = this.add.graphics();
+        g.setDepth(9999);
+
+        // Grand halo doré pour attirer l'œil
+        g.fillStyle(0xffe066, 0.25);
+        g.fillCircle(x, y, 28);
+        g.lineStyle(2, 0xffe066, 0.8);
+        g.strokeCircle(x, y, 28);
+
+        // Corps du livre (parchemin)
+        g.fillStyle(0xd4a94a, 1);
+        g.fillRect(x - 8, y - 10, 16, 20);
+        g.lineStyle(1.5, 0x7a5a10, 1);
+        g.strokeRect(x - 8, y - 10, 16, 20);
+        // Tranche
+        g.lineStyle(1.5, 0x7a5a10, 0.7);
+        g.lineBetween(x - 5, y - 10, x - 5, y + 10);
+        // Lignes de texte
+        g.lineStyle(1, 0x5a3a08, 0.5);
+        g.lineBetween(x - 2, y - 4, x + 6, y - 4);
+        g.lineBetween(x - 2, y,     x + 6, y);
+        g.lineBetween(x - 2, y + 4, x + 6, y + 4);
+
+        this.tweens.add({
+            targets: g, alpha: { from: 0.5, to: 1 },
+            duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        });
+        this.bookSprite = g;
+    }
+
+    private checkBookPickup (): void
+    {
+        if (!this.bookSprite || this.bookPickedUp || this.currentMapId !== 'grotte') return;
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x, this.player.sprite.y, 248, 63,
+        );
+        if (dist >= 36) return;
+
+        this.bookPickedUp = true;
+        this.bookSprite.destroy();
+        this.bookSprite = null;
+
+        // Faire disparaître immédiatement tous les ennemis restants
+        this.enemyColliders.forEach(c => c.destroy());
+        this.enemyColliders = [];
+        this.enemies.forEach(e => e.destroy());
+        this.enemies = [];
+
+        if (!gameConfig.inventory.includes('sacred_book')) {
+            gameConfig.inventory.push('sacred_book');
+        }
+        EventBus.emit('item-pickup', 'sacred_book');
+
+        this.launchCinematic(BOOK_CINEMATIC);
+    }
+
     // ─── Nettoyage ────────────────────────────────────────────────────────────────
 
     private destroyCurrentMap (): void
     {
         // Collider de map (doit être détruit avant les layers)
         if (this.mapCollider) { this.mapCollider.destroy(); this.mapCollider = null; }
+        this.collisionLayer = null;
         // Sprites Y-sort individuels (arbre layer)
         this.ysortSprites.forEach(s => s.destroy());
         this.ysortSprites = [];
@@ -885,5 +1049,13 @@ export class Game extends Scene
         if (this.druidNPC)      { this.druidNPC.destroy();      this.druidNPC      = null; }
         this.druidNearPlayer      = false;
         this.druidCinematicPlayed = false;
+        // Ennemis
+        this.enemyColliders.forEach(c => c.destroy());
+        this.enemyColliders = [];
+        this.enemies.forEach(e => e.destroy());
+        this.enemies = [];
+        // Livre sacré
+        if (this.bookSprite) { this.bookSprite.destroy(); this.bookSprite = null; }
+        this.bookPickedUp = false;
     }
 }
