@@ -90,6 +90,19 @@ export class Preloader extends Scene
         this.load.image('ts_ferme',    'maps/tilesset/0_Complete_Tileset_16x16.png');
         this.load.image('ts_museum3',  'maps/tilesset/Museum_room_3_layer_2.png');
         this.load.image('ts_museum1',  'maps/tilesset/Museum_room_1_layer_2.png');
+
+        // ── Sons ─────────────────────────────────────────────────────────────────
+        this.load.audio('son_attaque_touche_b',      'sounds/son_attaque_touche_b.m4a');
+        this.load.audio('son_attaque_touche_espace', 'sounds/son_attaque_touche_espace.m4a');
+        this.load.audio('son_degat_joueur',          'sounds/son_degat_joueur.mp3');
+        this.load.audio('son_marche',                'sounds/son_marche.m4a');
+        this.load.audio('son_ouverture_portail',     'sounds/son_ouverture_portail.mp3');
+        this.load.audio('son_recup_item',            'sounds/son_recup_item.mp3');
+        this.load.audio('son_tp',                    'sounds/son_tp.m4a');
+        this.load.audio('son_mobs',                  'sounds/son_mobs.mp3');
+        this.load.audio('son_voix_joueur',           'sounds/son_voix_joueur.m4a');
+        this.load.audio('son_voix_fille',            'sounds/son_voix_fille.m4a');
+        this.load.audio('son_voix_druid',            'sounds/son_voix_druid.m4a');
     }
 
     create (): void

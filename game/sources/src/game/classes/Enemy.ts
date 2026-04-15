@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { drawHealthBar } from '../utils/healthBar';
 
 const HP_BAR_W = 18;
 const HP_BAR_H = 3;
@@ -108,6 +109,7 @@ export abstract class Enemy
     {
         if (now < this.attackTs) return false;
         this.attackTs = now + this.attackCdMs;
+        this.scene.sound.play('son_mobs');
         return true;
     }
 
@@ -230,20 +232,14 @@ export abstract class Enemy
     private redrawBar (): void
     {
         if (!this.sprite.active) return;
-        const cx  = this.sprite.x;
-        const cy  = this.sprite.y - this.sprite.displayHeight / 2 - 4;
-        const x   = cx - HP_BAR_W / 2;
-        const pct = this.hp / this.maxHp;
-
-        this.hpBg.setDepth(this.sprite.depth + 1);
-        this.hpFg.setDepth(this.sprite.depth + 2);
-
-        this.hpBg.clear();
-        this.hpBg.fillStyle(0x000000, 0.6);
-        this.hpBg.fillRect(x - 1, cy - 1, HP_BAR_W + 2, HP_BAR_H + 2);
-
-        this.hpFg.clear();
-        this.hpFg.fillStyle(pct > 0.5 ? 0xee2222 : pct > 0.25 ? 0xff8800 : 0xff2200, 1);
-        this.hpFg.fillRect(x, cy, HP_BAR_W * pct, HP_BAR_H);
+        const cx = this.sprite.x;
+        const cy = this.sprite.y - this.sprite.displayHeight / 2 - 4;
+        drawHealthBar(
+            this.hpBg, this.hpFg,
+            cx, cy,
+            this.hp, this.maxHp,
+            HP_BAR_W, HP_BAR_H,
+            this.sprite.depth + 1,
+        );
     }
 }

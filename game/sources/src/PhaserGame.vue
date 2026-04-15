@@ -10,15 +10,23 @@ function blurFocus () {
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
+function onVolumeChange (vol: number) {
+  if (game.value && game.value.sound) {
+    game.value.sound.volume = vol;
+  }
+}
+
 onMounted(() => {
   game.value = StartGame('game-container');
 
   EventBus.on('current-scene-ready', (scene_instance: Phaser.Scene) => {
     scene.value = scene_instance;
   });
+  EventBus.on('game:volume', onVolumeChange);
 });
 
 onUnmounted(() => {
+  EventBus.off('game:volume', onVolumeChange);
   if (game.value) {
     game.value.destroy(true);
     game.value = null;

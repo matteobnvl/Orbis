@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { Enemy } from './Enemy';
+import { FRAMES_PER_DIR, IDLE_ROW, RUN_ROW, DIRS, rowFrames } from '../utils/skeletonAnimations';
 
 // ── Constantes du squelette ──────────────────────────────────────────────────
 const HP         = 60;
@@ -8,27 +9,6 @@ const DAMAGE     = 8;
 const ATTACK_CD  = 1000; // ms entre deux attaques au contact
 
 const SCALE      = 1.5;
-
-// Spritesheet 384×96, frames 16×32 → 24 colonnes × 3 lignes
-// Ligne 1 (row 0) = autre
-// Ligne 2 (row 1) = idle  : droite(0-5) haut(6-11) gauche(12-17) bas(18-23)
-// Ligne 3 (row 2) = run   : droite(0-5) haut(6-11) gauche(12-17) bas(18-23)
-const COLS = 24;
-const FRAMES_PER_DIR = 6;
-
-function rowFrames (row: number, colStart: number, count: number) {
-    const base = row * COLS + colStart;
-    return { start: base, end: base + count - 1 };
-}
-
-const IDLE_ROW = 1;
-const RUN_ROW  = 2;
-const DIRS: Array<{ key: string; col: number }> = [
-    { key: 'right', col: 0  },
-    { key: 'up',    col: 6  },
-    { key: 'left',  col: 12 },
-    { key: 'down',  col: 18 },
-];
 
 // ─────────────────────────────────────────────────────────────────────────────
 

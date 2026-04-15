@@ -18,7 +18,7 @@ const currentQuest = computed<Quest | null>(() => {
 const chapterRoman: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
 const chapter = computed(() => chapterRoman[props.gameState.chapter] ?? String(props.gameState.chapter));
 
-const CRYSTALS_NEEDED = 10;
+const CRYSTALS_NEEDED = 15;
 const crystals        = computed(() => props.gameState.crystals ?? 0);
 const showCrystals    = computed(() => props.gameState.currentQuestId === 'collect_crystals');
 

@@ -3,7 +3,7 @@
  * Rempli / mis à jour par App.vue à chaque changement de gameState.
  */
 export const gameConfig = {
-    seed:         0,
+    seed: 0,
     resourceType: 'stone' as string,
 
     /**
@@ -27,4 +27,10 @@ export const gameConfig = {
      * Synchronisé depuis App.vue dès que gameState change.
      */
     crystals: 0,
+
+    /**
+     * Chapitre en cours (1 = monde normal, 2 = ChaosWorld, …).
+     * Mis à jour au démarrage de chaque scène de chapitre.
+     */
+    chapter: 1,
 };

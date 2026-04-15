@@ -2,15 +2,16 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { EventBus } from '../game/EventBus';
 
-const open   = ref(false);
-const volume = ref(40); // 0-100
+const open        = ref(false);
+const volumeMusic = ref(40); // 0-100
+const volumeSFX   = ref(40); // 0-100
 
 // ── Audio HTML5 ──────────────────────────────────────────────────────────────
 // On gère la BGM ici plutôt que dans Phaser pour contourner la politique
 // d'autoplay des navigateurs de façon fiable.
 const audio = new Audio('/assets/sounds/Ballerina.mp3');
 audio.loop   = true;
-audio.volume = volume.value / 100;
+audio.volume = volumeMusic.value / 100;
 
 let started = false;
 
@@ -24,7 +25,12 @@ function startAudio () {
 }
 
 // Surveille les changements de volume en temps réel
-watch(volume, (v) => { audio.volume = v / 100; });
+watch(volumeMusic, (v) => { 
+  audio.volume = v / 100; 
+});
+watch(volumeSFX, (v) => { 
+  EventBus.emit('game:volume', v / 100);
+});
 
 // ── Panel ───────────────────────────────────────────────────────────────────
 function toggle () { open.value = !open.value; }
@@ -49,6 +55,7 @@ onMounted(() => {
   window.addEventListener('keydown',     onKeydown,     { capture: true });
   // Tente immédiatement (ça marche si le contexte est déjà autorisé)
   startAudio();
+  EventBus.emit('game:volume', volumeSFX.value / 100);
 });
 
 onUnmounted(() => {
@@ -76,18 +83,36 @@ onUnmounted(() => {
         <div class="setting-row">
           <label class="setting-label">
             <span>🎵</span>
-            <span>Volume</span>
+            <span>Musique</span>
           </label>
           <div class="slider-wrap">
             <input
               type="range"
               min="0"
               max="100"
-              v-model.number="volume"
+              v-model.number="volumeMusic"
               class="slider"
-              :style="{ '--pct': volume }"
+              :style="{ '--pct': volumeMusic }"
             />
-            <span class="slider-val">{{ volume }}%</span>
+            <span class="slider-val">{{ volumeMusic }}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <label class="setting-label">
+            <span>🔊</span>
+            <span>Sons (SFX)</span>
+          </label>
+          <div class="slider-wrap">
+            <input
+              type="range"
+              min="0"
+              max="100"
+              v-model.number="volumeSFX"
+              class="slider"
+              :style="{ '--pct': volumeSFX }"
+            />
+            <span class="slider-val">{{ volumeSFX }}%</span>
           </div>
         </div>
 
@@ -105,7 +130,7 @@ onUnmounted(() => {
 <style scoped>
 .settings-wrap {
   position: absolute;
-  bottom: 20px;
+  top: 20px;
   left: 20px;
   display: flex;
   flex-direction: column;
