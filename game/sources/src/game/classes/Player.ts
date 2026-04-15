@@ -68,8 +68,12 @@ export class Player
             `idle_${Direction.Down}_0`
         );
         this.sprite.setScale(PapiConfig.scale);
-        this.sprite.setDepth(10);
         this.sprite.setCollideWorldBounds(true);
+
+        // Hitbox réduite aux pieds (bas du sprite uniquement)
+        const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+        body.setSize(12, 8);
+        body.setOffset(2, 18);
         this.sprite.play(`papi-idle-${Direction.Down}`);
 
         // ── Clavier ───────────────────────────────────────────────────────────
@@ -199,6 +203,9 @@ export class Player
             this.fireCircle();
         }
 
+        // ── Y-sort : depth calé sur les pieds du sprite ───────────────────────
+        this.sprite.setDepth(this.sprite.y);
+
         // ── Barre de vie + nettoyage projectiles ──────────────────────────────
         this.redrawHpBar();
         this.cleanProjectiles(now);
@@ -265,6 +272,10 @@ export class Player
         const cy  = this.sprite.y - (PapiConfig.frameHeight * PapiConfig.scale) / 2 - 5;
         const x   = cx - HP_BAR_W / 2;
         const pct = this.hp / MAX_HP;
+
+        // Suit le depth du sprite pour rester au-dessus en toutes circonstances
+        this.hpBarBg.setDepth(this.sprite.depth + 1);
+        this.hpBarFg.setDepth(this.sprite.depth + 2);
 
         this.hpBarBg.clear();
         this.hpBarBg.fillStyle(0x000000, 0.55);

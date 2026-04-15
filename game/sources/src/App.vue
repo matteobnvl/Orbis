@@ -4,6 +4,7 @@ import PhaserGame from './PhaserGame.vue';
 import AuthModal from './components/AuthModal.vue';
 import WorldSelectModal from './components/WorldSelectModal.vue';
 import QuestHUD from './components/QuestHUD.vue';
+import SettingsPanel from './components/SettingsPanel.vue';
 import { useAuth } from './composables/useAuth';
 import { useGameState } from './composables/useGameState';
 import { EventBus } from './game/EventBus';
@@ -79,15 +80,19 @@ async function onQuestAdd (quest: QuestPayload): Promise<void> {
   });
 }
 
+function onGameQuit () { playing.value = false; }
+
 onMounted(() => {
   EventBus.on('portal-enter', onPortalEnter);
   EventBus.on('quest:add',    onQuestAdd);
   EventBus.on('flag:set',     onFlagSet);
+  EventBus.on('game:quit',    onGameQuit);
 });
 onUnmounted(() => {
   EventBus.off('portal-enter', onPortalEnter);
   EventBus.off('quest:add',    onQuestAdd);
   EventBus.off('flag:set',     onFlagSet);
+  EventBus.off('game:quit',    onGameQuit);
 });
 
 function formatDate(iso: string) {
@@ -99,6 +104,7 @@ function formatDate(iso: string) {
   <div class="layout">
     <PhaserGame v-if="playing" />
     <QuestHUD v-if="playing && gameState" :game-state="gameState.data" />
+    <SettingsPanel v-if="playing" />
 
     <div v-if="!playing" class="overlay">
       <header class="nav">
