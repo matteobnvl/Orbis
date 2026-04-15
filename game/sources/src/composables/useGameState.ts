@@ -34,6 +34,7 @@ export interface GameState {
 
 const gameState  = ref<GameState | null>(null);
 const gsChecking = ref(false);
+let updateQueue: Promise<void> = Promise.resolve();
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -70,14 +71,21 @@ export function useGameState() {
     return gameState.value;
   }
 
-  async function updateGameState(patch: Partial<GameStateData>): Promise<void> {
-    if (!gameState.value) return;
-    const res = await fetch(`${API_URL}/game/state`, {
-      method:  'PATCH',
-      headers: authHeaders(),
-      body:    JSON.stringify({ data: patch }),
+  function updateGameState(patch: Partial<GameStateData>): Promise<void> {
+    const promise = updateQueue.then(async () => {
+      if (!gameState.value) return;
+      const res = await fetch(`${API_URL}/game/state`, {
+        method:  'PATCH',
+        headers: authHeaders(),
+        body:    JSON.stringify({ data: patch }),
+      });
+      if (res.ok) gameState.value = await res.json() as GameState;
+    }).catch(err => {
+      console.error('Erreur lors de la mise à jour de l\'état :', err);
     });
-    if (res.ok) gameState.value = await res.json() as GameState;
+    
+    updateQueue = promise;
+    return promise;
   }
 
   /** Marque une quête comme terminée et retourne le state mis à jour. */

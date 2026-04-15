@@ -1,5 +1,7 @@
 # Orbis
 
+**🎮 Jouer maintenant : [https://orbis.matteo-bonneval.fr](https://orbis.matteo-bonneval.fr)**
+
 Jeu multijoueur en navigateur — backend NestJS + frontend Phaser 4 / Vue 3.
 
 ## Stack
