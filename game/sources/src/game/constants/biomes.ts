@@ -3,6 +3,7 @@ export enum Biome {
     Ice    = 'ice',
     Water  = 'water',
     Fire   = 'fire',
+    Chaos  = 'chaos',
 }
 
 export interface BiomeConfig {
@@ -46,5 +47,13 @@ export const BIOMES: Record<Biome, BiomeConfig> = {
         border:      0x4a1500,
         obstacles:   [0x9a3800, 0x6a2400, 0x4a1500, 0xaa4800, 0x7a3200],
         portalColor: 0xff6600,
+    },
+    [Biome.Chaos]: {
+        label:       'Chaos',
+        background:  0x050008,
+        ground:      0x130020,
+        border:      0x3a0060,
+        obstacles:   [0x220044, 0x330055, 0x110033, 0x440066, 0x2a004a],
+        portalColor: 0x9900ff,
     },
 };

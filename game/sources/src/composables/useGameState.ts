@@ -19,6 +19,7 @@ export interface GameStateData {
   currentQuestId: string | null;
   quests:         Quest[];
   flags:          Record<string, boolean>;
+  crystals?:      number;
 }
 
 export interface GameState {

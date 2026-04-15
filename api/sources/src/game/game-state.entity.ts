@@ -24,6 +24,8 @@ export interface GameStateData {
   quests:         Quest[];
   /** Flags booléens libres : événements déclenchés, zones visitées, etc. */
   flags:          Record<string, boolean>;
+  /** Cristaux récoltés dans le Monde Chaotique (Chapitre 2). */
+  crystals?:      number;
 }
 
 // ─── Entité ───────────────────────────────────────────────────────────────────

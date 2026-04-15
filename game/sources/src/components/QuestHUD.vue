@@ -18,6 +18,10 @@ const currentQuest = computed<Quest | null>(() => {
 const chapterRoman: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
 const chapter = computed(() => chapterRoman[props.gameState.chapter] ?? String(props.gameState.chapter));
 
+const CRYSTALS_NEEDED = 10;
+const crystals        = computed(() => props.gameState.crystals ?? 0);
+const showCrystals    = computed(() => props.gameState.currentQuestId === 'collect_crystals');
+
 function onCinematicStart() { visible.value = false; }
 function onCinematicEnd()   { visible.value = true; expanded.value = true; }
 
@@ -62,6 +66,18 @@ onUnmounted(() => {
 
           <!-- Corps -->
           <p class="ms-body">{{ currentQuest.description }}</p>
+
+          <!-- Progression cristaux (chapitre 2) -->
+          <div v-if="showCrystals" class="ms-crystals">
+            <div class="ms-crystals-label">
+              <span class="crystal-icon">◈</span>
+              Cristaux récoltés
+              <span class="crystal-count">{{ crystals }} / {{ CRYSTALS_NEEDED }}</span>
+            </div>
+            <div class="ms-crystals-track">
+              <div class="ms-crystals-fill" :style="{ width: `${Math.min(crystals / CRYSTALS_NEEDED * 100, 100)}%` }" />
+            </div>
+          </div>
 
           <!-- Pied -->
           <div class="ms-rule ms-rule--bottom" />
@@ -215,6 +231,49 @@ onUnmounted(() => {
   color: rgba(42, 18, 5, 0.78);
   text-align: justify;
   hyphens: auto;
+}
+
+/* ── Cristaux ────────────────────────────────────────────────────── */
+.ms-crystals {
+  margin: 6px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ms-crystals-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: Georgia, serif;
+  font-size: 0.65rem;
+  color: rgba(42, 18, 5, 0.72);
+  font-style: italic;
+}
+.crystal-icon {
+  color: #1a6e8a;
+  font-style: normal;
+  font-size: 0.75rem;
+}
+.crystal-count {
+  margin-left: auto;
+  font-weight: 700;
+  font-style: normal;
+  color: #1a6e8a;
+  font-size: 0.68rem;
+}
+.ms-crystals-track {
+  height: 5px;
+  background: rgba(90, 45, 12, 0.18);
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(90, 45, 12, 0.2);
+}
+.ms-crystals-fill {
+  height: 100%;
+  background: linear-gradient(to right, #44aacc, #88ddff);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+  box-shadow: 0 0 6px rgba(68, 170, 204, 0.6);
 }
 
 /* ── Statut ──────────────────────────────────────────────────────── */

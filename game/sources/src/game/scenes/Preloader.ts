@@ -90,6 +90,7 @@ export class Preloader extends Scene
     {
         this.createPixelTexture();
         this.createMagicCircleTexture();
+        this.createCrystalTexture();
         this.registerFrames();
         this.registerAnimations();
         this.scene.start('Game');
@@ -140,6 +141,32 @@ export class Preloader extends Scene
 
         g.setVisible(false);
         g.generateTexture('magic-circle', S, S);
+        g.destroy();
+    }
+
+    /** Texture du cristal (drop ennemi — diamant cyan). */
+    private createCrystalTexture (): void
+    {
+        const S = 14;
+        const C = S / 2;
+        const g = this.make.graphics();
+
+        // Corps du diamant
+        g.fillStyle(0x22aaff, 0.9);
+        g.fillTriangle(C, 1, S - 1, C, C, S - 1);
+        g.fillTriangle(C, 1, 1,     C, C, S - 1);
+
+        // Reflet
+        g.fillStyle(0xaaeeff, 0.6);
+        g.fillTriangle(C, 2, S - 3, C - 1, C + 1, C - 2);
+
+        // Contour
+        g.lineStyle(1, 0x66ccff, 1);
+        g.strokeTriangle(C, 1, S - 1, C, C, S - 1);
+        g.strokeTriangle(C, 1, 1,     C, C, S - 1);
+
+        g.setVisible(false);
+        g.generateTexture('crystal', S, S);
         g.destroy();
     }
 

@@ -46,6 +46,13 @@ export class Player
     private frozen    = false;
     private invincible = false; // iframes après un coup
 
+    /**
+     * Décalage ajouté au depth du sprite dans update().
+     * Mettre à 2000 pour les maps circulaires centrées en (0,0)
+     * afin de rester au-dessus de l'overlay (depth 5).
+     */
+    depthOffset = 0;
+
     // ── Vie ────────────────────────────────────────────────────────────────────
     private hp          = MAX_HP;
     private hpBarBg!:  Phaser.GameObjects.Graphics;
@@ -162,11 +169,17 @@ export class Player
 
     get currentHp  (): number { return this.hp;     }
     get maximumHp  (): number { return MAX_HP;       }
+    get isFrozen   (): boolean { return this.frozen; }
 
     // ─── Update ───────────────────────────────────────────────────────────────
 
     update (): void
     {
+        // Depth toujours mis à jour (même si frozen), sinon le sprite reste
+        // à depth 0 et se retrouve caché sous l'overlay RT (depth 5).
+        this.sprite.setDepth(this.sprite.y + this.depthOffset);
+        this.redrawHpBar();
+
         if (this.frozen) return;
 
         // ── Mouvement ─────────────────────────────────────────────────────────
@@ -203,11 +216,7 @@ export class Player
             this.fireCircle();
         }
 
-        // ── Y-sort : depth calé sur les pieds du sprite ───────────────────────
-        this.sprite.setDepth(this.sprite.y);
-
-        // ── Barre de vie + nettoyage projectiles ──────────────────────────────
-        this.redrawHpBar();
+        // ── Nettoyage projectiles ─────────────────────────────────────────────
         this.cleanProjectiles(now);
     }
 
