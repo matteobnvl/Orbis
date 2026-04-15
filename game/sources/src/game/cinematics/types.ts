@@ -39,15 +39,16 @@ export interface ActionStep {
         | 'portal'
         | 'absorb'
         | 'flash_shake'
-        | 'pause'           // temps mort automatique
-        | 'enter_speaker'   // fait entrer un personnage hidden en scène
-        | 'exit_speaker'    // expulse brusquement un personnage hors-écran
-        | 'shake_portrait'  // vibration X rapide (colère)
-        | 'bob_portrait'    // léger balancement haut/bas (lecture, réflexion)
-        | 'zoom_speaker'    // recentre et agrandit un portrait (focus dramatique)
-        | 'glitch'          // tremblement + inversion de couleurs (instabilité des mondes)
-        | 'quest_add'       // ajoute une quête et termine la cinématique
-        | 'set_flag';       // positionne un flag gameConfig sans fermer la cinématique
+        | 'pause'            // temps mort automatique
+        | 'enter_speaker'    // fait entrer un personnage hidden en scène
+        | 'exit_speaker'     // expulse brusquement un personnage hors-écran
+        | 'shake_portrait'   // vibration X rapide (colère)
+        | 'bob_portrait'     // léger balancement haut/bas (lecture, réflexion)
+        | 'zoom_speaker'     // recentre et agrandit un portrait (focus dramatique)
+        | 'glitch'           // tremblement + inversion de couleurs (instabilité des mondes)
+        | 'corrupt_portal'   // portail corrompu violet instable (rituel raté)
+        | 'quest_add'        // ajoute une quête et termine la cinématique
+        | 'set_flag';        // positionne un flag gameConfig sans fermer la cinématique
     target?:   string;       // clé du speaker ciblé
     duration?: number;       // ms — utilisé par 'pause'
     quest?:    QuestPayload; // utilisé par 'quest_add'

@@ -9,7 +9,8 @@ import { DRUIDE_CINEMATIC }         from '../cinematics/druide';
 import { DRUIDE_ANGRY_CINEMATIC }   from '../cinematics/druide-angry';
 import { DRUIDE_SUCCESS_CINEMATIC } from '../cinematics/druide-success';
 import type { CinematicConfig }     from '../cinematics/types';
-import {INTRO_CINEMATIC} from "../cinematics/intro.ts";
+import { INTRO_CINEMATIC }   from '../cinematics/intro.ts';
+import { RITUEL_CINEMATIC }  from '../cinematics/rituel.ts';
 
 // Taille de la map Tiled : 60×60 tiles de 16px
 const MAP_W = 60 * 16;
@@ -46,6 +47,12 @@ export class Game extends Scene
     private returnCheminZone:  Phaser.GameObjects.Zone | null = null;
     private grotteZone:        Phaser.GameObjects.Zone | null = null;
     private returnGrotteZone:  Phaser.GameObjects.Zone | null = null;
+    // Monument central (rituel — quête monument_ritual)
+    private monumentZone:      Phaser.GameObjects.Zone | null = null;
+    // Portail corrompu persistant (après le rituel raté)
+    private corruptedPortal:       Phaser.GameObjects.Image | null = null;
+    private pendingCorruptPortal   = false;
+    private corruptedPortalActiveAt = 0; // timestamp à partir duquel le portail est interactif
     // Halos visuels des zones
     private zoneGlows:         Phaser.GameObjects.Graphics[] = [];
     // Cooldown anti-double-tp (ms)
@@ -102,6 +109,8 @@ export class Game extends Scene
         this.checkDruidNPCProximity();
         this.checkGrotteZone();
         this.checkReturnGrotteZone();
+        this.checkMonumentZone();
+        this.checkCorruptedPortal();
     }
 
     // ─── Cinématique ──────────────────────────────────────────────────────────
@@ -164,10 +173,21 @@ export class Game extends Scene
             this.cameras.main.shake(520, 0.014);
         });
 
+        // Portail corrompu : prépare le spawn in-game pour après la cinématique
+        this.events.once('cinematic:corrupt_portal', () => {
+            this.pendingCorruptPortal = true;
+        });
+
         // Fin de cinématique : rend le contrôle au joueur + notifie Vue
         this.events.once('cinematic:end', () => {
             this.player.unfreeze();
             EventBus.emit('cinematic:end');   // ← relai vers le QuestHUD Vue
+
+            // Si le rituel vient de se terminer, faire apparaître le portail corrompu
+            if (this.pendingCorruptPortal) {
+                this.pendingCorruptPortal = false;
+                this.spawnCorruptedPortal(true);
+            }
         });
     }
 
@@ -235,6 +255,16 @@ export class Game extends Scene
         this.grotteZone = this.add.zone(48, 48, 32, 32);
         this.physics.add.existing(this.grotteZone);
         this.addZoneGlow(48, 48);
+
+        // Zone monument : quête monument_ritual → interaction déclenche le rituel
+        const questId = gameConfig.currentQuestId;
+        if (questId === 'monument_ritual') {
+            this.spawnMonumentZone();
+        }
+        // Portail corrompu déjà ouvert (partie reprise après le rituel raté)
+        if (questId === 'enter_chaos_portal') {
+            this.spawnCorruptedPortal();
+        }
     }
 
     // ─── Map générée (biome sélectionné via portail) ─────────────────────────────
@@ -597,6 +627,150 @@ export class Game extends Scene
         this.tiledLayers.push(col);
     }
 
+    // ─── Monument central ─────────────────────────────────────────────────────────
+
+    /**
+     * Coordonnées fixes du monument sur la map principale.
+     * Situé au centre de la map, légèrement au nord du spawn.
+     */
+    private get MONUMENT_X () { return 480; }
+    private get MONUMENT_Y () { return 443; }
+    private get PORTAL_X   () { return 480; }
+    private get PORTAL_Y   () { return 420; }
+
+    /** Affiche la zone d'interaction du monument (quête monument_ritual). */
+    private spawnMonumentZone (): void
+    {
+        const { MONUMENT_X: mx, MONUMENT_Y: my } = this;
+        this.monumentZone = this.add.zone(mx, my, 48, 48);
+        this.physics.add.existing(this.monumentZone);
+        this.addZoneGlow(mx, my);
+    }
+
+    /**
+     * Vérifie si le joueur est proche du monument.
+     * Si oui, consomme la zone et lance la cinématique du rituel.
+     */
+    private checkMonumentZone (): void
+    {
+        if (!this.monumentZone || this.currentMapId !== 'principale') return;
+        if (this.time.now - this.lastSwitch < this.SWITCH_CD) return;
+
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x, this.player.sprite.y,
+            this.monumentZone.x,  this.monumentZone.y,
+        );
+        if (dist < 30) {
+            this.lastSwitch = this.time.now;
+            this.monumentZone.destroy();
+            this.monumentZone = null;
+            this.launchCinematic(RITUEL_CINEMATIC);
+        }
+    }
+
+    // ─── Portail corrompu (après le rituel raté) ──────────────────────────────────
+
+    /**
+     * Fait apparaître le portail corrompu sur la map :
+     * utilise `portail.png` teinté en violet avec une pulsation rapide.
+     * Un halo animé sur le sol renforce l'effet d'instabilité.
+     */
+    private spawnCorruptedPortal (fromCinematic = false): void
+    {
+        const px = this.PORTAL_X;
+        const py = this.PORTAL_Y;
+
+        // Halo au sol (cercle violet pulsant) — sous le portail
+        const halo = this.add.graphics().setDepth(9998);
+        halo.fillStyle(0x9900ff, 0.18);
+        halo.fillCircle(0, 0, 55);
+        halo.setPosition(px, py + 10);
+        this.tweens.add({
+            targets:  halo,
+            scaleX:   1.15, scaleY: 1.15,
+            alpha:    { from: 0.5, to: 1 },
+            duration: 380,
+            yoyo:     true,
+            repeat:   -1,
+            ease:     'Sine.easeInOut',
+        });
+        this.zoneGlows.push(halo);
+
+        // Portail dessiné en code (même style que la cinématique)
+        const R = 32; // rayon en world-px (visible ×2.5 zoom = ~80px à l'écran)
+        const gfx = this.add.graphics().setDepth(9999).setPosition(px, py);
+
+        const drawPortal = () => {
+            gfx.clear();
+            for (const { r, a } of [{ r: R * 1.6, a: 0.12 }, { r: R * 1.2, a: 0.22 }, { r: R, a: 0.35 }]) {
+                gfx.fillStyle(0x9900ff, a); gfx.fillCircle(0, 0, r);
+            }
+            gfx.fillStyle(0x0d0018, 0.96); gfx.fillCircle(0, 0, R * 0.62);
+            gfx.lineStyle(3, 0xcc00ff, 1); gfx.strokeCircle(0, 0, R);
+            gfx.lineStyle(1.5, 0xff44ff, 0.75); gfx.strokeCircle(0, 0, R * 0.72);
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                gfx.lineStyle(1, 0xee00ff, 0.5);
+                gfx.lineBetween(0, 0, Math.cos(a) * R * 0.65, Math.sin(a) * R * 0.65);
+            }
+        };
+        drawPortal();
+
+        // On réutilise gfx comme référence de position pour le collider
+        this.corruptedPortal = this.add.image(px, py, '__DEFAULT').setAlpha(0).setDepth(9999);
+
+        // Rotation continue via timer (Graphics ne supporte pas angle directement sur tweens répétés)
+        let angle = 0;
+        this.time.addEvent({
+            delay: 16, loop: true,
+            callback: () => {
+                if (!gfx.active) return;
+                angle = (angle + 1.8) % 360;
+                gfx.clear();
+                gfx.save();
+                gfx.setPosition(px + Math.cos(Phaser.Math.DegToRad(angle * 0.4)) * 0.5,
+                                py + Math.sin(Phaser.Math.DegToRad(angle * 0.4)) * 0.5);
+                drawPortal();
+                // Pulsation
+                const s = 1 + Math.sin(Phaser.Math.DegToRad(angle * 3)) * 0.06;
+                gfx.setScale(s);
+            },
+        });
+
+        // Flash d'entrée
+        this.cameras.main.flash(400, 100, 0, 100);
+        this.cameras.main.shake(600, 0.018);
+
+        // Délai avant que le portail soit interactif — uniquement après cinématique
+        // (le joueur est encore sur les coordonnées du monument juste après)
+        this.corruptedPortalActiveAt = fromCinematic ? this.time.now + 2500 : 0;
+    }
+
+    /**
+     * Vérifie si le joueur entre dans le portail corrompu.
+     * Lance la transition vers le Monde Parallèle.
+     */
+    private checkCorruptedPortal (): void
+    {
+        if (!this.corruptedPortal || this.currentMapId !== 'principale') return;
+        // Cooldown anti-trigger immédiat après spawn
+        if (this.time.now < this.corruptedPortalActiveAt) return;
+
+        const dist = Phaser.Math.Distance.Between(
+            this.player.sprite.x,   this.player.sprite.y,
+            this.corruptedPortal.x, this.corruptedPortal.y,
+        );
+        if (dist < 28) {
+            this.player.freeze();
+            this.cameras.main.shake(600, 0.03);
+            this.cameras.main.flash(300, 120, 0, 140);
+
+            // TODO: this.scene.start('ChaosWorld') quand la scène existe
+            // En attendant : dégèle le joueur après l'effet visuel
+            this.time.delayedCall(800, () => { this.player.unfreeze(); });
+        }
+    }
+
     // ─── Y-sort par tuile ─────────────────────────────────────────────────────────
 
     /**
@@ -681,7 +855,8 @@ export class Game extends Scene
             this.genMap = null;
         }
         // Zones d'interaction
-        for (const key of ['druidZone', 'druidExitZone', 'returnVillageZone', 'returnCheminZone', 'grotteZone', 'returnGrotteZone'] as const) {
+        if (this.corruptedPortal) { this.corruptedPortal.destroy(); this.corruptedPortal = null; }
+        for (const key of ['druidZone', 'druidExitZone', 'returnVillageZone', 'returnCheminZone', 'grotteZone', 'returnGrotteZone', 'monumentZone'] as const) {
             if (this[key]) { this[key]!.destroy(); this[key] = null; }
         }
         // Halos
