@@ -5,6 +5,7 @@ import AuthModal from './components/AuthModal.vue';
 import WorldSelectModal from './components/WorldSelectModal.vue';
 import QuestHUD from './components/QuestHUD.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
+import GameOverScreen from './components/GameOverScreen.vue';
 import { useAuth } from './composables/useAuth';
 import { useGameState } from './composables/useGameState';
 import { EventBus } from './game/EventBus';
@@ -15,6 +16,7 @@ const { gameState, gsChecking, fetchGameState, createGameState, updateGameState 
 const showModal       = ref(false);
 const playing         = ref(false);
 const showWorldSelect = ref(false);
+const showGameOver    = ref(false);
 const loadingGame     = ref(false);
 const gameError       = ref<string | null>(null);
 
@@ -90,7 +92,8 @@ async function onQuestAdd (quest: QuestPayload): Promise<void> {
   });
 }
 
-function onGameQuit () { playing.value = false; }
+function onGameQuit ()  { playing.value = false; showGameOver.value = false; }
+function onPlayerDead() { showGameOver.value = true; }
 
 onMounted(() => {
   EventBus.on('portal-enter',        onPortalEnter);
@@ -98,6 +101,7 @@ onMounted(() => {
   EventBus.on('flag:set',            onFlagSet);
   EventBus.on('resource-collected',  onResourceCollected);
   EventBus.on('game:quit',           onGameQuit);
+  EventBus.on('player:dead',         onPlayerDead);
 });
 onUnmounted(() => {
   EventBus.off('portal-enter',       onPortalEnter);
@@ -105,6 +109,7 @@ onUnmounted(() => {
   EventBus.off('flag:set',           onFlagSet);
   EventBus.off('resource-collected', onResourceCollected);
   EventBus.off('game:quit',          onGameQuit);
+  EventBus.off('player:dead',        onPlayerDead);
 });
 
 function formatDate(iso: string) {
@@ -117,6 +122,7 @@ function formatDate(iso: string) {
     <PhaserGame v-if="playing" />
     <QuestHUD v-if="playing && gameState" :game-state="gameState.data" />
     <SettingsPanel v-if="playing" />
+    <GameOverScreen v-if="showGameOver" @close="showGameOver = false" />
 
     <div v-if="!playing" class="overlay">
       <header class="nav">

@@ -41,7 +41,7 @@ export const DRUIDE_CINEMATIC: CinematicConfig = {
         // ── Apprentissage : cercles de puissance ──────────────────────────────
         { type: 'action',   action: 'bob_portrait', target: 'druide' },
         { type: 'dialogue', speaker: 'druide', text: 'Tu portes en toi l\'énergie des Cercles. Concentre-la... et libère-la.' },
-        { type: 'dialogue', speaker: 'druide', text: 'Appuie sur Espace ou clique — tu projetteras un Cercle de Puissance. Une onde de force pure qui repousse tout ce qui se dresse face à toi.' },
+        { type: 'dialogue', speaker: 'druide', text: 'Appuie sur B ou clique — tu projetteras un Cercle de Puissance. Une onde de force pure qui repousse tout ce qui se dresse face à toi.' },
         { type: 'dialogue', speaker: 'joueur', text: 'Un... Cercle de Puissance ? Je peux faire ça ?' },
         { type: 'dialogue', speaker: 'druide', text: 'Tu es lié aux Cercles depuis ta naissance, même si tu l\'ignores. C\'est pour ça que cette déchirure t\'a choisi, toi, et pas ton voisin.' },
         { type: 'dialogue', speaker: 'druide', text: 'Maintenant va. Rapporte-moi ce livre — et reviens vivant. Je suis trop vieux pour trouver un autre candidat.' },
@@ -54,7 +54,7 @@ export const DRUIDE_CINEMATIC: CinematicConfig = {
             quest:  {
                 id:          'find_sacred_book',
                 title:       "L'Écho des Temps Oubliés",
-                description: "Pénètre dans la Grotte du Nord et rapporte le Livre des Sphères au Druide Eldran. Utilise Espace ou clic pour projeter des Cercles de Puissance.",
+                description: "Pénètre dans la Grotte du Nord et rapporte le Livre des Sphères au Druide Eldran. Utilise B ou clic pour projeter des Cercles de Puissance.",
             },
         },
     ],

@@ -283,7 +283,7 @@ export class ChaosWorld extends Scene
         // Scintillement irrégulier pour simuler un portail brisé
         this.tweens.add({
             targets:  this.portalGfx,
-            alpha:    { from: 0.35, to: 0.65 },
+            alpha:    { from: 0.6, to: 1 },
             duration: 850,
             yoyo:     true,
             repeat:   -1,
@@ -296,25 +296,29 @@ export class ChaosWorld extends Scene
         const g = this.portalGfx;
         g.clear();
 
-        // Anneau extérieur terne
-        g.lineStyle(2, 0x442266, 0.8);
+        // Halo de fond (lueur violette diffuse)
+        g.fillStyle(0x6600cc, 0.18);
+        g.fillCircle(0, 0, 32);
+
+        // Anneau extérieur
+        g.lineStyle(3, 0x8833cc, 1);
         g.strokeCircle(0, 0, 22);
 
-        // Anneau intérieur partiel (arc brisé)
-        g.lineStyle(1, 0x331155, 0.6);
+        // Anneau intérieur brisé
+        g.lineStyle(1.5, 0x6622aa, 0.9);
         g.strokeCircle(0, 0, 14);
 
         // Croisillons au centre (effet "cassé")
-        g.lineStyle(1, 0x553377, 0.5);
+        g.lineStyle(1.5, 0xaa55dd, 0.75);
         g.lineBetween(-8,  2,  8, -2);
         g.lineBetween(-4, -6,  4,  6);
         g.lineBetween( 0, -10, 0, 10);
 
-        // Petits éclats autour de l'anneau
-        for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * Math.PI * 2;
-            const r1 = 24, r2 = 28;
-            g.lineStyle(1, 0x663388, 0.4);
+        // Éclats autour de l'anneau
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const r1 = 24, r2 = 30;
+            g.lineStyle(1.5, 0xbb66ee, 0.7);
             g.lineBetween(
                 Math.cos(a) * r1, Math.sin(a) * r1,
                 Math.cos(a) * r2, Math.sin(a) * r2,

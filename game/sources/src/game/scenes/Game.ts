@@ -76,6 +76,11 @@ export class Game extends Scene
     private druidNearPlayer        = false;
     private druidCinematicPlayed   = false;
 
+    // Minimap
+    private miniCam:   Phaser.Cameras.Scene2D.Camera   | null = null;
+    private miniDot:   Phaser.GameObjects.Rectangle     | null = null;
+    private miniFrame: Phaser.GameObjects.Graphics      | null = null;
+
     // Ennemis actifs
     private enemies:        Enemy[]                          = [];
     private enemyColliders: Phaser.Physics.Arcade.Collider[] = [];
@@ -109,6 +114,10 @@ export class Game extends Scene
         // Tous les autres questId : map principale, le joueur reprend où il était.
 
         EventBus.on('biome-select', this.onBiomeSelect, this);
+        EventBus.on('game:restart', () => {
+            this.player.heal(this.player.maximumHp);
+            this.buildTiledMap();
+        }, this);
         EventBus.emit('current-scene-ready', this);
     }
 
@@ -126,6 +135,10 @@ export class Game extends Scene
         this.checkCorruptedPortal();
         this.updateEnemies();
         this.checkBookPickup();
+        // Minimap : met à jour la position du point joueur
+        if (this.miniDot) {
+            this.miniDot.setPosition(this.player.sprite.x, this.player.sprite.y);
+        }
     }
 
     // ─── Ennemis ──────────────────────────────────────────────────────────────
@@ -278,7 +291,7 @@ export class Game extends Scene
     // ─── Privé ──────────────────────────────────────────────────────────────────
     // ─── Map Tiled ───────────────────────────────────────────────────────────────
 
-    private buildTiledMap (fromGrotte = false): void
+    private buildTiledMap (from: 'start' | 'grotte' | 'chemin' = 'start'): void
     {
         this.destroyCurrentMap();
         this.currentMapId = 'principale';
@@ -325,21 +338,27 @@ export class Game extends Scene
         const grotteX = spawnX - 270;
         const grotteY = 25;
 
+        // Zone druide : 300px à droite, 250px en bas du spawn
+        const druidZoneX = spawnX + 300;
+        const druidZoneY = spawnY + 480;
+
         if (!this.player) {
             this.player = new Player(this, spawnX, spawnY);
             this.cameras.main.startFollow(this.player.sprite, true, 0.08, 0.08);
         } else {
-            // En sortie de grotte : spawn juste sous le cercle d'entrée
-            const px = fromGrotte ? grotteX : spawnX;
-            const py = fromGrotte ? grotteY + 50 : spawnY;
+            const px = from === 'grotte' ? grotteX
+                     : from === 'chemin' ? druidZoneX
+                     : spawnX;
+            const py = from === 'grotte' ? grotteY + 50
+                     : from === 'chemin' ? druidZoneY - 50
+                     : spawnY;
             this.player.sprite.setPosition(px, py);
         }
         this.cameras.main.setZoom(2.5);
 
         this.setupCollisionLayer(map, tilesets);
 
-        // Zone druide (~200px à droite du spawn)
-        this.spawnDruidZone(spawnX + 200, spawnY);
+        this.spawnDruidZone(druidZoneX, druidZoneY);
         this.grotteZone = this.add.zone(grotteX, grotteY, 32, 32);
         this.physics.add.existing(this.grotteZone);
         const grotteQId = gameConfig.currentQuestId;
@@ -356,6 +375,8 @@ export class Game extends Scene
         if (questId === 'enter_chaos_portal') {
             this.spawnCorruptedPortal();
         }
+
+        this.setupMinimap(MAP_W, MAP_H);
     }
 
     // ─── Map générée (biome sélectionné via portail) ─────────────────────────────
@@ -494,6 +515,8 @@ export class Game extends Scene
         this.druidExitZone = this.add.zone(DRUID_W / 2, DRUID_H - 24, 80, 48);
         this.physics.add.existing(this.druidExitZone);
         this.addZoneGlow(DRUID_W / 2, DRUID_H - 24);
+
+        this.setupMinimap(DRUID_W, DRUID_H);
     }
 
     // ─── chemin-druid → principale ───────────────────────────────────────────────
@@ -506,7 +529,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.returnVillageZone.x, this.returnVillageZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap(); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap('chemin'); }
     }
 
     // ─── chemin-druid → druide ───────────────────────────────────────────────────
@@ -586,6 +609,8 @@ export class Game extends Scene
         this.returnCheminZone = this.add.zone(mapW / 2, 24, 80, 48);
         this.physics.add.existing(this.returnCheminZone);
         this.addZoneGlow(mapW / 2, 24);
+
+        this.setupMinimap(mapW, mapH);
     }
 
     // ─── NPC Druide : animation de proximité ─────────────────────────────────────
@@ -705,6 +730,8 @@ export class Game extends Scene
         this.returnGrotteZone = this.add.zone(mapW / 2, mapH - 16, 64, 32);
         this.physics.add.existing(this.returnGrotteZone);
         this.addZoneGlow(mapW / 2, mapH - 16);
+
+        this.setupMinimap(mapW, mapH);
     }
 
     // ─── grotte → principale ──────────────────────────────────────────────────────
@@ -717,7 +744,7 @@ export class Game extends Scene
             this.player.sprite.x,       this.player.sprite.y,
             this.returnGrotteZone.x,    this.returnGrotteZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap(true); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap('grotte'); }
     }
 
     // ─── Collisions ───────────────────────────────────────────────────────────────
@@ -963,29 +990,36 @@ export class Game extends Scene
     {
         const g = this.add.graphics();
         g.setDepth(9999);
+        g.setPosition(x, y);
 
         // Grand halo doré pour attirer l'œil
         g.fillStyle(0xffe066, 0.25);
-        g.fillCircle(x, y, 28);
+        g.fillCircle(0, 0, 28);
         g.lineStyle(2, 0xffe066, 0.8);
-        g.strokeCircle(x, y, 28);
+        g.strokeCircle(0, 0, 28);
 
         // Corps du livre (parchemin)
         g.fillStyle(0xd4a94a, 1);
-        g.fillRect(x - 8, y - 10, 16, 20);
+        g.fillRect(-8, -10, 16, 20);
         g.lineStyle(1.5, 0x7a5a10, 1);
-        g.strokeRect(x - 8, y - 10, 16, 20);
+        g.strokeRect(-8, -10, 16, 20);
         // Tranche
         g.lineStyle(1.5, 0x7a5a10, 0.7);
-        g.lineBetween(x - 5, y - 10, x - 5, y + 10);
+        g.lineBetween(-5, -10, -5, 10);
         // Lignes de texte
         g.lineStyle(1, 0x5a3a08, 0.5);
-        g.lineBetween(x - 2, y - 4, x + 6, y - 4);
-        g.lineBetween(x - 2, y,     x + 6, y);
-        g.lineBetween(x - 2, y + 4, x + 6, y + 4);
+        g.lineBetween(-2, -4, 6, -4);
+        g.lineBetween(-2, 0,   6, 0);
+        g.lineBetween(-2, 4,   6, 4);
 
+        // Flottement (bob haut/bas)
         this.tweens.add({
-            targets: g, alpha: { from: 0.5, to: 1 },
+            targets: g, y: y - 6,
+            duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        });
+        // Pulsation lumineuse
+        this.tweens.add({
+            targets: g, alpha: { from: 0.65, to: 1 },
             duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
         });
         this.bookSprite = g;
@@ -1017,10 +1051,73 @@ export class Game extends Scene
         this.launchCinematic(BOOK_CINEMATIC);
     }
 
+    // ─── Minimap ──────────────────────────────────────────────────────────────────
+
+    private setupMinimap (mapW: number, mapH: number): void
+    {
+        this.destroyMinimap();
+
+        // Taille de la minimap et marges
+        const S = 180;   // taille en pixels écran
+        const M = 16;    // marge depuis le bord haut-gauche
+        const P = 4;     // épaisseur du cadre (padding entre bordure et image)
+
+        // Caméra minimap (viewport = zone image sans le cadre)
+        this.miniCam = this.cameras.add(M + P, M + P, S, S);
+        this.miniCam.setZoom(S / Math.max(mapW, mapH));
+        this.miniCam.setBounds(0, 0, mapW, mapH);
+        this.miniCam.setBackgroundColor(0x080c18);
+        this.miniCam.centerOn(mapW / 2, mapH / 2);
+
+        // Cadre décoratif (fixe à l'écran, non rendu par la miniCam)
+        this.miniFrame = this.add.graphics().setScrollFactor(0).setDepth(502);
+
+        // Fond semi-transparent derrière la minimap
+        this.miniFrame.fillStyle(0x000000, 0.45);
+        this.miniFrame.fillRect(M, M, S + P * 2, S + P * 2);
+
+        // Bordure extérieure épaisse bleue
+        this.miniFrame.lineStyle(3, 0x4a88cc, 1);
+        this.miniFrame.strokeRect(M, M, S + P * 2, S + P * 2);
+
+        // Liseré intérieur fin
+        this.miniFrame.lineStyle(1, 0x88ccff, 0.5);
+        this.miniFrame.strokeRect(M + P, M + P, S, S);
+
+        // Coins dorés
+        const cx = [M, M + S + P * 2];
+        const cy = [M, M + S + P * 2];
+        for (const fx of cx) {
+            for (const fy of cy) {
+                const dx = fx === M ? 1 : -1;
+                const dy = fy === M ? 1 : -1;
+                this.miniFrame.lineStyle(2, 0xffdd88, 0.9);
+                this.miniFrame.lineBetween(fx, fy, fx + dx * 10, fy);
+                this.miniFrame.lineBetween(fx, fy, fx, fy + dy * 10);
+            }
+        }
+
+        this.miniCam.ignore(this.miniFrame);
+
+        // Point joueur (visible miniCam seulement, ignoré par la cam principale)
+        this.miniDot = this.add
+            .rectangle(this.player.sprite.x, this.player.sprite.y, 12, 12, 0xff3333)
+            .setDepth(99999);
+        this.cameras.main.ignore(this.miniDot);
+    }
+
+    private destroyMinimap (): void
+    {
+        if (this.miniCam)   { this.cameras.remove(this.miniCam);  this.miniCam   = null; }
+        if (this.miniFrame) { this.miniFrame.destroy();            this.miniFrame = null; }
+        if (this.miniDot)   { this.miniDot.destroy();              this.miniDot   = null; }
+    }
+
     // ─── Nettoyage ────────────────────────────────────────────────────────────────
 
     private destroyCurrentMap (): void
     {
+        this.destroyMinimap();
         // Collider de map (doit être détruit avant les layers)
         if (this.mapCollider) { this.mapCollider.destroy(); this.mapCollider = null; }
         this.collisionLayer = null;

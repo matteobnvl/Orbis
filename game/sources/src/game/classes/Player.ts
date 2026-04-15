@@ -13,6 +13,8 @@ const HP_BAR_W        = 20;    // largeur de la barre de vie (world-px)
 const HP_BAR_H        = 3;
 const HURT_FLASH_MS   = 250;   // durée du flash rouge après dégâts
 const ATTACK_FLASH_MS = 120;   // durée du flash bleu après attaque
+const REGEN_DELAY_MS  = 6000;  // ms sans dégâts avant début de régénération
+const REGEN_RATE_MS   = 1200;  // ms entre chaque tick de regen (+1 HP)
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,7 +56,9 @@ export class Player
     depthOffset = 0;
 
     // ── Vie ────────────────────────────────────────────────────────────────────
-    private hp          = MAX_HP;
+    private hp            = MAX_HP;
+    private lastDamageTs  = 0;   // timestamp du dernier dégât reçu
+    private lastRegenTs   = 0;   // timestamp du dernier tick de regen
     private hpBarBg!:  Phaser.GameObjects.Graphics;
     private hpBarFg!:  Phaser.GameObjects.Graphics;
 
@@ -141,6 +145,7 @@ export class Player
         if (this.invincible || this.frozen) return false;
 
         this.hp = Math.max(0, this.hp - amount);
+        this.lastDamageTs = this.scene.time.now;
         this.redrawHpBar();
         EventBus.emit('player:hp', { hp: this.hp, maxHp: MAX_HP });
 
@@ -219,6 +224,14 @@ export class Player
         if (wantsAttack && now >= this.attackCooldown && hasLearnedPower) {
             this.attackCooldown = now + ATTACK_CD_MS;
             this.fireCircle();
+        }
+
+        // ── Régénération de vie ───────────────────────────────────────────────
+        if (this.hp > 0 && this.hp < MAX_HP
+            && now - this.lastDamageTs > REGEN_DELAY_MS
+            && now - this.lastRegenTs  > REGEN_RATE_MS) {
+            this.lastRegenTs = now;
+            this.heal(1);
         }
 
         // ── Nettoyage projectiles ─────────────────────────────────────────────
