@@ -232,18 +232,19 @@ export class CinematicScene extends Phaser.Scene
     private runAction (step: ActionStep): void
     {
         switch (step.action) {
-            case 'portal':         this.actionPortal(step.target);            break;
-            case 'absorb':         this.actionAbsorb(step.target);            break;
-            case 'flash_shake':    this.actionFlashShake();                   break;
-            case 'pause':          this.actionPause(step.duration ?? 1000);   break;
-            case 'enter_speaker':  this.actionEnterSpeaker(step.target);      break;
-            case 'exit_speaker':   this.actionExitSpeaker(step.target);       break;
-            case 'shake_portrait': this.actionShakePortrait(step.target);     break;
-            case 'bob_portrait':   this.actionBobPortrait(step.target);       break;
-            case 'zoom_speaker':   this.actionZoomSpeaker(step.target);       break;
-            case 'glitch':         this.actionGlitch();                       break;
-            case 'quest_add':      this.actionQuestAdd(step.quest);           break;
-            case 'set_flag':       this.actionSetFlag(step.flag);             break;
+            case 'portal':          this.actionPortal(step.target);            break;
+            case 'absorb':          this.actionAbsorb(step.target);            break;
+            case 'flash_shake':     this.actionFlashShake();                   break;
+            case 'pause':           this.actionPause(step.duration ?? 1000);   break;
+            case 'enter_speaker':   this.actionEnterSpeaker(step.target);      break;
+            case 'exit_speaker':    this.actionExitSpeaker(step.target);       break;
+            case 'shake_portrait':  this.actionShakePortrait(step.target);     break;
+            case 'bob_portrait':    this.actionBobPortrait(step.target);       break;
+            case 'zoom_speaker':    this.actionZoomSpeaker(step.target);       break;
+            case 'glitch':          this.actionGlitch();                       break;
+            case 'corrupt_portal':  this.actionCorruptPortal();                break;
+            case 'quest_add':       this.actionQuestAdd(step.quest);           break;
+            case 'set_flag':        this.actionSetFlag(step.flag);             break;
         }
     }
 
@@ -620,6 +621,145 @@ export class CinematicScene extends Phaser.Scene
         this.time.delayedCall(900, () => {
             this.locked = false; this.step++; this.processStep();
         });
+    }
+
+    // ── Portail corrompu (rituel raté) ────────────────────────────────────────
+
+    /**
+     * Portail corrompu — entièrement dessiné en code (pas d'image spritesheet).
+     * Trois couches animées indépendamment :
+     *  1. Halo de fond pulsant (Graphics statique, scale 0→1)
+     *  2. Anneau extérieur tournant lentement
+     *  3. Anneau intérieur tournant en sens inverse + rayons
+     * Flash violet en fond.
+     * Émet `cinematic:corrupt_portal` vers Game.ts pour préparer le portail in-game.
+     */
+    private actionCorruptPortal (): void
+    {
+        const { width: W, height: H } = this.cameras.main;
+        const cx = W / 2;
+        const cy = H * 0.36;
+        const R  = Math.min(W, H) * 0.21; // rayon adapté à la taille de l'écran
+
+        // ── Signal vers Game.ts ───────────────────────────────────────────────
+        (this.scene.get('Game') as Phaser.Scene | null)
+            ?.events.emit('cinematic:corrupt_portal');
+
+        // ── Halo de fond (cercles concentriques, scale 0 → 1) ─────────────────
+        const halo = this.add.graphics().setDepth(1).setPosition(cx, cy).setScale(0);
+        for (const { r, a } of [
+            { r: R * 1.7, a: 0.07 },
+            { r: R * 1.4, a: 0.13 },
+            { r: R * 1.15, a: 0.22 },
+        ]) {
+            halo.fillStyle(0x9900ff, a);
+            halo.fillCircle(0, 0, r);
+        }
+        this.tweens.add({
+            targets: halo, scaleX: 1, scaleY: 1,
+            duration: 1100, ease: 'Sine.easeOut',
+        });
+        this.tweens.add({
+            targets: halo, scaleX: 1.06, scaleY: 1.06,
+            duration: 280, yoyo: true, repeat: -1, delay: 1100, ease: 'Sine.easeInOut',
+        });
+
+        // ── Cœur sombre ───────────────────────────────────────────────────────
+        const core = this.add.graphics().setDepth(1.3).setPosition(cx, cy).setScale(0);
+        core.fillStyle(0x0d0018, 0.97);
+        core.fillCircle(0, 0, R * 0.66);
+        this.tweens.add({
+            targets: core, scaleX: 1, scaleY: 1,
+            duration: 900, ease: 'Back.easeOut',
+        });
+
+        // ── Anneau extérieur (tourne dans le sens horaire) ────────────────────
+        const outerRing = this.add.graphics().setDepth(1.4).setPosition(cx, cy).setScale(0);
+        outerRing.lineStyle(9, 0xcc00ff, 1);
+        outerRing.strokeCircle(0, 0, R);
+        // 6 encoches sur l'anneau
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            outerRing.fillStyle(0xff66ff, 0.9);
+            outerRing.fillRect(Math.cos(a) * R - 4, Math.sin(a) * R - 4, 8, 8);
+        }
+        this.tweens.add({
+            targets: outerRing, scaleX: 1, scaleY: 1,
+            duration: 1200, ease: 'Back.easeOut',
+        });
+        this.tweens.add({
+            targets: outerRing, angle: 360,
+            duration: 3500, repeat: -1, ease: 'Linear',
+        });
+
+        // ── Anneau intérieur + rayons (tourne en sens inverse) ────────────────
+        const innerRing = this.add.graphics().setDepth(1.5).setPosition(cx, cy).setScale(0);
+        innerRing.lineStyle(4, 0xff44ff, 0.8);
+        innerRing.strokeCircle(0, 0, R * 0.72);
+        for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            innerRing.lineStyle(2, 0xee00ff, 0.55);
+            innerRing.lineBetween(0, 0, Math.cos(a) * R * 0.68, Math.sin(a) * R * 0.68);
+        }
+        this.tweens.add({
+            targets: innerRing, scaleX: 1, scaleY: 1,
+            duration: 1200, ease: 'Back.easeOut',
+        });
+        this.tweens.add({
+            targets: innerRing, angle: -360,
+            duration: 2200, repeat: -1, ease: 'Linear',
+        });
+
+        // ── Flash violet en fond ──────────────────────────────────────────────
+        const bg = this.add.rectangle(cx, H / 2, W, H, 0x550077, 0).setDepth(0.5);
+        this.tweens.add({
+            targets: bg, alpha: 0.38,
+            duration: 700, ease: 'Sine.easeOut',
+        });
+
+        this.time.delayedCall(1800, () => {
+            this.locked = false;
+            this.step++;
+            this.processStep();
+        });
+    }
+
+    /**
+     * Portail corrompu : violet saturé, plus large, rayons chaotiques.
+     * Version intensifiée de `drawPortalGraphics` pour le rituel raté.
+     */
+    private drawCorruptPortalGraphics (r: number): void
+    {
+        this.portalGfx.clear();
+
+        // Halos concentrés et plus opaques
+        for (const { radius, alpha } of [
+            { radius: r + 38, alpha: 0.10 },
+            { radius: r + 22, alpha: 0.20 },
+            { radius: r +  8, alpha: 0.32 },
+        ]) {
+            this.portalGfx.fillStyle(0x9900ff, alpha);
+            this.portalGfx.fillCircle(0, 0, radius);
+        }
+
+        // Cœur très sombre
+        this.portalGfx.fillStyle(0x1a0033, 0.96);
+        this.portalGfx.fillCircle(0, 0, r * 0.68);
+
+        // Anneau extérieur — violet chaud
+        this.portalGfx.lineStyle(8, 0xcc00ff, 1);
+        this.portalGfx.strokeCircle(0, 0, r);
+
+        // Anneau intérieur — rose électrique
+        this.portalGfx.lineStyle(3, 0xff44ff, 0.75);
+        this.portalGfx.strokeCircle(0, 0, r * 0.73);
+
+        // 8 rayons (chaos, vs 6 du portail normal)
+        for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            this.portalGfx.lineStyle(1.5, 0xee00ff, 0.55);
+            this.portalGfx.lineBetween(0, 0, Math.cos(a) * r * 0.65, Math.sin(a) * r * 0.65);
+        }
     }
 
     // ── Portail graphique ─────────────────────────────────────────────────────

@@ -15,6 +15,10 @@ export class Preloader extends Scene
         this.load.image('marie', 'characters/Marie.png');
         this.load.image('druid', 'characters/Druid.png');
 
+        // ── Portail corrompu (rituel raté) ───────────────────────────────────────
+        this.load.image('portail',         'element/portal/portail.png');
+        this.load.image('portail_opening', 'element/portal/portail_opening.png');
+
         // ── Tiles de sol ─────────────────────────────────────────────────────────
         this.load.image('tile_grass',    'map/grass/grass.png');
         this.load.image('tile_grass_v1', 'map/grass/grass_v1.png');
