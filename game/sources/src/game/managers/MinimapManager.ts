@@ -27,7 +27,7 @@ export class MinimapManager
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
-    setup (player: Player, mapW: number, mapH: number): void
+    setup (player: Player, mapW: number, mapH: number, originX = 0, originY = 0): void
     {
         this.destroy();
 
@@ -39,7 +39,7 @@ export class MinimapManager
         // ── Caméra minimap (bas-gauche) ───────────────────────────────────────
         this.miniCam = this.scene.cameras.add(M, H - M - S, S, S);
         this.miniCam.setZoom(0.3);
-        this.miniCam.setBounds(0, 0, mapW, mapH);
+        this.miniCam.setBounds(originX, originY, mapW, mapH);
         this.miniCam.setBackgroundColor(0x080c18);
         this.miniCam.startFollow(player.sprite, true);
 

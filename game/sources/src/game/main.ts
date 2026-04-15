@@ -3,6 +3,7 @@ import { AUTO, Game, Scale }    from 'phaser';
 import { Preloader }            from './scenes/Preloader';
 import { CinematicScene }       from './scenes/CinematicScene';
 import { ChaosWorld }           from './scenes/ChaosWorld';
+import { Chapter3Scene }        from './scenes/Chapter3Scene';
 
 const config: Phaser.Types.Core.GameConfig = {
     type: AUTO,
@@ -28,6 +29,7 @@ const config: Phaser.Types.Core.GameConfig = {
         MainGame,
         ChaosWorld,
         CinematicScene,
+        Chapter3Scene,
     ]
 };
 

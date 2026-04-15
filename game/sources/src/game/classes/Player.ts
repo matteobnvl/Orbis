@@ -351,6 +351,8 @@ export class Player {
         const proj = this.projectiles.create(x, y, '__DEFAULT') as Phaser.Physics.Arcade.Image;
         proj.setAlpha(0);
         proj.setData('born', now);
+        proj.setData('type', 'shockwave');          // ne pas détruire sur le 1er hit
+        proj.setData('hitSet', new Set<object>());  // un seul hit par ennemi par onde
         const body = proj.body as Phaser.Physics.Arcade.Body;
         body.setSize(SHOCKWAVE_R * 2, SHOCKWAVE_R * 2);
         body.setAllowGravity(false);

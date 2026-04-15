@@ -72,12 +72,12 @@ export class Errant
      * @param knockDirY  composante Y normalisée du vecteur de knockback
      * @returns          true si l'Errant vient de mourir
      */
-    hit (knockDirX: number, knockDirY: number): boolean
+    hit (knockDirX: number, knockDirY: number, knockMult = 1): boolean
     {
         this.knockbackUntil = this.scene.time.now + KNOCKBACK_MS;
 
         (this.sprite.body as Phaser.Physics.Arcade.Body)
-            .setVelocity(knockDirX * KNOCK_FORCE, knockDirY * KNOCK_FORCE);
+            .setVelocity(knockDirX * KNOCK_FORCE * knockMult, knockDirY * KNOCK_FORCE * knockMult);
 
         // Flash blanc → retour violet selon PV restants
         this.sprite.setTint(0xffffff);

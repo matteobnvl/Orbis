@@ -7,13 +7,14 @@ import { Biome }                  from '../constants/biomes';
 import { EventBus }               from '../EventBus';
 import { gameConfig }             from '../gameConfig';
 import { CHAOS_INTRO_CINEMATIC }  from '../cinematics/chaos-intro';
+import { MinimapManager }         from '../managers/MinimapManager';
 
 // ─── Constantes ────────────────────────────────────────────────────────────────
 
 const CIRCLE_RADIUS   = 800;
 const MAX_ERRANTS     = 5;
-const DROP_CHANCE     = 0.8;
-const CRYSTALS_NEEDED = 10;
+const DROP_CHANCE     = 0.35;
+const CRYSTALS_NEEDED = 15;
 const DAMAGE_CD       = 800;    // ms entre deux dégâts consécutifs du même errant
 
 const PORTAL_X        = 0;     // position world du portail de retour
@@ -42,6 +43,7 @@ export class ChaosWorld extends Scene
 
     private crystalText!:  Phaser.GameObjects.Text;
     private portalMsg!:    Phaser.GameObjects.Text;
+    private minimap!:      MinimapManager;
 
     constructor () { super('ChaosWorld'); }
 
@@ -78,6 +80,15 @@ export class ChaosWorld extends Scene
         this.player.depthOffset = 2000;
         this.cameras.main.startFollow(this.player.sprite, true, 0.08, 0.08);
         this.physics.add.collider(this.player.sprite, this.genMap.walls);
+
+        // ── Minimap ───────────────────────────────────────────────────────────
+        // Le monde est centré en (0,0), rayon CIRCLE_RADIUS → bounds décalées
+        this.minimap = new MinimapManager(this);
+        this.minimap.setup(
+            this.player,
+            CIRCLE_RADIUS * 2, CIRCLE_RADIUS * 2,
+            -CIRCLE_RADIUS, -CIRCLE_RADIUS,
+        );
 
         // ── Groupes physiques ─────────────────────────────────────────────────
         this.errantGroup  = this.physics.add.group();
@@ -145,6 +156,7 @@ export class ChaosWorld extends Scene
         }
 
         this.handlePortalProximity();
+        this.minimap.update(this.player, () => null);
     }
 
     // ─── Overlay titre + lancement cinématique ────────────────────────────────
@@ -208,6 +220,7 @@ export class ChaosWorld extends Scene
 
     shutdown (): void
     {
+        this.minimap?.destroy();
         this.genMap?.destroy();
     }
 
@@ -232,10 +245,22 @@ export class ChaosWorld extends Scene
 
                 const dropX = errantSpr.x;
                 const dropY = errantSpr.y;
-                const died  = errant.hit(dx / len, dy / len);
-                proj.destroy();
 
-                if (died) this.onErrantDied(errant, dropX, dropY);
+                if (proj.getData('type') === 'shockwave') {
+                    // L'onde de choc ne doit toucher chaque ennemi qu'UNE SEULE fois
+                    // (l'overlap se déclenche chaque frame pendant le TTL).
+                    const hitSet = proj.getData('hitSet') as Set<object>;
+                    if (hitSet.has(errantSpr)) return;
+                    hitSet.add(errantSpr);
+
+                    // Knockback amplifié × 3 pour l'effet de souffle
+                    const died = errant.hit(dx / len, dy / len, 3);
+                    if (died) this.onErrantDied(errant, dropX, dropY);
+                } else {
+                    const died = errant.hit(dx / len, dy / len);
+                    proj.destroy();
+                    if (died) this.onErrantDied(errant, dropX, dropY);
+                }
             },
         );
 
@@ -434,61 +459,9 @@ export class ChaosWorld extends Scene
             this.cameras.main.flash(300, 255, 255, 255, false);
         });
 
-        this.time.delayedCall(700, () => this.showChapter3Title());
-    }
-
-    // ─── Titre Chapitre 3 ─────────────────────────────────────────────────────
-
-    private showChapter3Title (): void
-    {
-        const { width: W, height: H } = this.scale;
-
-        const bg = this.add
-            .rectangle(W / 2, H / 2, W, H, 0x000000, 0.92)
-            .setScrollFactor(0).setDepth(9000);
-
-        const line1 = this.add
-            .text(W / 2, H / 2 - 28, 'CHAPITRE 3', {
-                fontSize: '28px', color: '#ff7700',
-                fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
-            })
-            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
-
-        const line2 = this.add
-            .text(W / 2, H / 2 + 14, '— À venir —', {
-                fontSize: '16px', color: '#ffaa44',
-                stroke: '#000000', strokeThickness: 3,
-            })
-            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
-
-        this.cameras.main.shake(250, 0.02);
-
-        this.tweens.add({
-            targets:  [line1, line2],
-            alpha:    1,
-            duration: 900,
-            ease:     'Power2',
-        });
-
-        // Légère pulsation des textes (on reste sur cet écran — pas de transition)
-        this.time.delayedCall(1200, () => {
-            this.tweens.add({
-                targets:  [line1, line2],
-                alpha:    { from: 1, to: 0.7 },
-                duration: 1800,
-                yoyo:     true,
-                repeat:   -1,
-                ease:     'Sine.easeInOut',
-            });
-            // Fond qui pulse légèrement en orange
-            this.tweens.add({
-                targets:  bg,
-                fillColor: { from: 0x000000, to: 0x1a0800 } as unknown as number,
-                duration: 2500,
-                yoyo:     true,
-                repeat:   -1,
-                ease:     'Sine.easeInOut',
-            });
+        this.time.delayedCall(700, () => {
+            gameConfig.chapter = 3;
+            this.scene.start('Chapter3Scene');
         });
     }
 
