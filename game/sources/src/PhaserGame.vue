@@ -6,6 +6,10 @@ import StartGame from './game/main';
 const scene = ref();
 const game = ref();
 
+function blurFocus () {
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
 onMounted(() => {
   game.value = StartGame('game-container');
 
@@ -25,7 +29,7 @@ defineExpose({ scene, game });
 </script>
 
 <template>
-  <div id="game-container" />
+  <div id="game-container" @pointerdown="blurFocus" />
 </template>
 
 <style scoped>
