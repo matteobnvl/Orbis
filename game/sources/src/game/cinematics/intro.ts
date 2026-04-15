@@ -27,6 +27,15 @@ export const INTRO_CINEMATIC: CinematicConfig = {
         { type: 'action',   action:  'flash_shake'                                                       },
         { type: 'dialogue', speaker: 'joueur', text: 'NOOOON ! Marie !'                                 },
         { type: 'dialogue', speaker: 'joueur', text: 'Je dois vite aller voir le Druide dans sa tour !' },
+        {
+            type:   'action',
+            action: 'quest_add',
+            quest:  {
+                id:          'seek_eldran',
+                title:       "L'Appel des Racines Oubliées",
+                description: "Rejoins le Druide Eldran au sud du village de Lumecendre. Lui seul connaît le chemin vers les portails anciens.",
+            },
+        },
     ],
 
 };

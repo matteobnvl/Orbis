@@ -56,8 +56,8 @@ export class GameService {
 
     const initialData: GameStateData = {
       chapter:        1,
-      currentQuestId: FIRST_QUEST.id,
-      quests:         [{ ...FIRST_QUEST, startedAt: new Date().toISOString() }],
+      currentQuestId: null,
+      quests:         [],
       flags:          {},
     };
 
