@@ -108,6 +108,7 @@ export abstract class Enemy
     {
         if (now < this.attackTs) return false;
         this.attackTs = now + this.attackCdMs;
+        this.scene.sound.play('son_mobs');
         return true;
     }
 

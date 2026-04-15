@@ -37,6 +37,10 @@ export class CinematicScene extends Phaser.Scene
     private typingTimer: Phaser.Time.TimerEvent | null = null;
     private locked       = false;
 
+    // ── Sons de voix ──────────────────────────────────────────────────────────
+    private voiceSound:     Phaser.Sound.BaseSound | null = null;
+    private currentSpeaker = '';
+
     constructor () { super({ key: 'CinematicScene' }); }
 
     /** Scène Phaser qui recevra les events `cinematic:*` (configurable via CinematicConfig). */
@@ -196,6 +200,7 @@ export class CinematicScene extends Phaser.Scene
             // Effet halo si demandé sur cette réplique
             if (current.halo) this.triggerHalo(current.speaker);
 
+            this.currentSpeaker = current.speaker;
             this.startTyping(current.text);
 
         } else {
@@ -217,6 +222,18 @@ export class CinematicScene extends Phaser.Scene
         this.isTyping  = true;
         this.dialogBody.setText('');
 
+        // Son de voix : loop pendant toute la durée du typing
+        this.voiceSound?.stop();
+        this.voiceSound = null;
+        const voiceKey = this.currentSpeaker === 'joueur' ? 'son_voix_joueur'
+            : this.currentSpeaker === 'marie'  ? 'son_voix_fille'
+            : this.currentSpeaker === 'druide' ? 'son_voix_druid'
+            : null;
+        if (voiceKey) {
+            this.voiceSound = this.sound.add(voiceKey, { loop: true });
+            this.voiceSound.play();
+        }
+
         this.typingTimer = this.time.addEvent({
             delay: TYPING_MS, repeat: text.length - 1,
             callback: this.typeNextChar, callbackScope: this,
@@ -230,6 +247,9 @@ export class CinematicScene extends Phaser.Scene
         if (this.charIndex >= this.fullText.length) {
             this.isTyping = false;
             this.arrowHint.setAlpha(1);
+            // Arrête la voix quand le texte est entièrement affiché
+            this.voiceSound?.stop();
+            this.voiceSound = null;
         }
     }
 
@@ -806,6 +826,9 @@ export class CinematicScene extends Phaser.Scene
             this.isTyping    = false;
             this.dialogBody.setText(this.fullText);
             this.arrowHint.setAlpha(1);
+            // Arrête la voix si le joueur raccourcit l'affichage
+            this.voiceSound?.stop();
+            this.voiceSound = null;
             return;
         }
 
@@ -818,6 +841,8 @@ export class CinematicScene extends Phaser.Scene
     private endCinematic (): void
     {
         this.locked = true;
+        this.voiceSound?.stop();
+        this.voiceSound = null;
 
         this.tweens.add({
             targets: [

@@ -18,6 +18,9 @@ import { BOOK_CINEMATIC } from '../cinematics/book';
 
 const PROJECTILE_DAMAGE = 20; // dégâts d'un cercle de puissance sur un ennemi
 
+/** Extrait {x, y} d'un game-object pour le marqueur minimap. */
+const xy = (o: { x: number; y: number }) => ({ x: o.x, y: o.y });
+
 // Taille de la map Tiled : 60×60 tiles de 16px
 const MAP_W = 60 * 16;
 const MAP_H = 60 * 16;
@@ -77,9 +80,11 @@ export class Game extends Scene
     private druidCinematicPlayed   = false;
 
     // Minimap
-    private miniCam:   Phaser.Cameras.Scene2D.Camera   | null = null;
-    private miniDot:   Phaser.GameObjects.Rectangle     | null = null;
-    private miniFrame: Phaser.GameObjects.Graphics      | null = null;
+    private miniCam:     Phaser.Cameras.Scene2D.Camera        | null = null;
+    private miniDot:     Phaser.GameObjects.Rectangle          | null = null;
+    private miniMarker:  Phaser.GameObjects.Graphics           | null = null;
+    private miniFrame:   Phaser.GameObjects.Graphics           | null = null;
+    private miniOverlay: Phaser.GameObjects.RenderTexture      | null = null;
 
     // Ennemis actifs
     private enemies:        Enemy[]                          = [];
@@ -106,10 +111,9 @@ export class Game extends Scene
         this.buildTiledMap();
 
         if (!questId) {
-            // ── Nouvelle partie : cinématique d'introduction ──────────────────
+            // ── Nouvelle partie : écran titre chapitre 1 puis cinématique ─────
             this.player.freeze();
-            this.listenCinematicEvents();
-            this.scene.launch('CinematicScene', INTRO_CINEMATIC);
+            this.showChapterTitle();
         }
         // Tous les autres questId : map principale, le joueur reprend où il était.
 
@@ -135,9 +139,36 @@ export class Game extends Scene
         this.checkCorruptedPortal();
         this.updateEnemies();
         this.checkBookPickup();
-        // Minimap : met à jour la position du point joueur
+        // Minimap : point joueur + marqueur de quête
         if (this.miniDot) {
             this.miniDot.setPosition(this.player.sprite.x, this.player.sprite.y);
+        }
+        if (this.miniMarker) {
+            const target = this.getQuestMarkerPosition();
+            if (!target) {
+                this.miniMarker.setVisible(false);
+            } else {
+                // Rayon visible en pixels monde (rayon écran ÷ zoom, avec marge de 10%)
+                const R_WORLD = (90 / 0.3) * 0.88; // ≈ 264 px monde
+                const px = this.player.sprite.x;
+                const py = this.player.sprite.y;
+                const dx = target.x - px;
+                const dy = target.y - py;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < 1) {
+                    this.miniMarker.setVisible(false);
+                } else if (dist <= R_WORLD) {
+                    // Cible dans le cercle visible → position exacte
+                    this.miniMarker.setPosition(target.x, target.y).setVisible(true);
+                } else {
+                    // Cible hors cercle → on la ramène au bord dans la bonne direction
+                    this.miniMarker.setPosition(
+                        px + (dx / dist) * R_WORLD,
+                        py + (dy / dist) * R_WORLD,
+                    ).setVisible(true);
+                }
+            }
         }
     }
 
@@ -252,6 +283,49 @@ export class Game extends Scene
         this.scene.launch('CinematicScene', config);
     }
 
+    // ─── Overlay titre chapitre 1 ─────────────────────────────────────────────
+
+    private showChapterTitle (): void
+    {
+        const { width: W, height: H } = this.scale;
+
+        const bg = this.add
+            .rectangle(W / 2, H / 2, W, H, 0x000000, 0.92)
+            .setScrollFactor(0).setDepth(9000);
+
+        const line1 = this.add
+            .text(W / 2, H / 2 - 28, 'CHAPITRE 1', {
+                fontSize: '28px', color: '#ffcc44',
+                fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+            })
+            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
+
+        const line2 = this.add
+            .text(W / 2, H / 2 + 14, 'LE DÉPART', {
+                fontSize: '18px', color: '#ffe588',
+                stroke: '#000000', strokeThickness: 3,
+            })
+            .setOrigin(0.5).setScrollFactor(0).setDepth(9001).setAlpha(0);
+
+        this.tweens.add({
+            targets: [line1, line2], alpha: 1, duration: 700, ease: 'Power2',
+            onComplete: () => {
+                this.time.delayedCall(1800, () => {
+                    this.tweens.add({
+                        targets:  [bg, line1, line2],
+                        alpha:    0,
+                        duration: 500,
+                        onComplete: () => {
+                            bg.destroy(); line1.destroy(); line2.destroy();
+                            this.listenCinematicEvents();
+                            this.scene.launch('CinematicScene', INTRO_CINEMATIC);
+                        },
+                    });
+                });
+            },
+        });
+    }
+
     /** Branche les événements émis par CinematicScene vers cette scène. */
     private listenCinematicEvents (): void
     {
@@ -363,7 +437,6 @@ export class Game extends Scene
         this.physics.add.existing(this.grotteZone);
         const grotteQId = gameConfig.currentQuestId;
         if (grotteQId && grotteQId !== 'seek_eldran') {
-            this.addZoneGlow(grotteX, grotteY);
         }
 
         // Zone monument : quête monument_ritual → interaction déclenche le rituel
@@ -423,32 +496,12 @@ export class Game extends Scene
         this.zoneGlows.push(g);
     }
 
-    /** Dessine un halo pulsant à (x, y) pour signaler une zone de téléportation. */
-    private addZoneGlow (x: number, y: number): void
-    {
-        const g = this.add.graphics();
-        g.setDepth(50);
-        g.fillStyle(0xff2222, 1);
-        g.fillCircle(x, y, 20);
-        g.lineStyle(2, 0xff8888, 1);
-        g.strokeCircle(x, y, 20);
-        this.tweens.add({
-            targets:  g,
-            alpha:    { from: 0.5, to: 1 },
-            duration: 700,
-            yoyo:     true,
-            repeat:   -1,
-            ease:     'Sine.easeInOut',
-        });
-        this.zoneGlows.push(g);
-    }
 
     private spawnDruidZone (x: number, y: number): void
     {
         if (this.druidZone) this.druidZone.destroy();
         this.druidZone = this.add.zone(x, y, 32, 32);
         this.physics.add.existing(this.druidZone);
-        this.addZoneGlow(x, y);
     }
 
     private checkDruidZone (): void
@@ -459,7 +512,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.druidZone.x,     this.druidZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildCheminDruidMap(); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildCheminDruidMap(); }
     }
 
     // ─── Map chemin druide ───────────────────────────────────────────────────────
@@ -509,12 +562,10 @@ export class Game extends Scene
         // Zone retour village (haut)
         this.returnVillageZone = this.add.zone(DRUID_W / 2, 24, 80, 48);
         this.physics.add.existing(this.returnVillageZone);
-        this.addZoneGlow(DRUID_W / 2, 24);
 
         // Zone vers le druide (bas)
         this.druidExitZone = this.add.zone(DRUID_W / 2, DRUID_H - 24, 80, 48);
         this.physics.add.existing(this.druidExitZone);
-        this.addZoneGlow(DRUID_W / 2, DRUID_H - 24);
 
         this.setupMinimap(DRUID_W, DRUID_H);
     }
@@ -529,7 +580,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.returnVillageZone.x, this.returnVillageZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap('chemin'); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildTiledMap('chemin'); }
     }
 
     // ─── chemin-druid → druide ───────────────────────────────────────────────────
@@ -542,7 +593,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.druidExitZone.x, this.druidExitZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildDruideMap(); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildDruideMap(); }
     }
 
     // ─── Map druide ───────────────────────────────────────────────────────────────
@@ -608,7 +659,6 @@ export class Game extends Scene
         // Zone retour chemin-druid (haut)
         this.returnCheminZone = this.add.zone(mapW / 2, 24, 80, 48);
         this.physics.add.existing(this.returnCheminZone);
-        this.addZoneGlow(mapW / 2, 24);
 
         this.setupMinimap(mapW, mapH);
     }
@@ -647,7 +697,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.returnCheminZone.x, this.returnCheminZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildCheminDruidMap(true); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildCheminDruidMap(true); }
     }
 
     // ─── Événements ──────────────────────────────────────────────────────────────
@@ -670,7 +720,7 @@ export class Game extends Scene
             this.player.sprite.x, this.player.sprite.y,
             this.grotteZone.x,    this.grotteZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildGrotteMap(); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildGrotteMap(); }
     }
 
     private buildGrotteMap (): void
@@ -729,7 +779,6 @@ export class Game extends Scene
         // Zone de retour vers la map principale (bas de la grotte)
         this.returnGrotteZone = this.add.zone(mapW / 2, mapH - 16, 64, 32);
         this.physics.add.existing(this.returnGrotteZone);
-        this.addZoneGlow(mapW / 2, mapH - 16);
 
         this.setupMinimap(mapW, mapH);
     }
@@ -744,7 +793,7 @@ export class Game extends Scene
             this.player.sprite.x,       this.player.sprite.y,
             this.returnGrotteZone.x,    this.returnGrotteZone.y,
         );
-        if (dist < 24) { this.lastSwitch = this.time.now; this.buildTiledMap('grotte'); }
+        if (dist < 24) { this.lastSwitch = this.time.now; this.sound.play('son_tp'); this.buildTiledMap('grotte'); }
     }
 
     // ─── Collisions ───────────────────────────────────────────────────────────────
@@ -782,7 +831,6 @@ export class Game extends Scene
         const { MONUMENT_X: mx, MONUMENT_Y: my } = this;
         this.monumentZone = this.add.zone(mx, my, 48, 48);
         this.physics.add.existing(this.monumentZone);
-        this.addZoneGlow(mx, my);
     }
 
     /**
@@ -815,6 +863,8 @@ export class Game extends Scene
      */
     private spawnCorruptedPortal (fromCinematic = false): void
     {
+        this.sound.play('son_ouverture_portail');
+
         const px = this.PORTAL_X;
         const py = this.PORTAL_Y;
 
@@ -1036,6 +1086,7 @@ export class Game extends Scene
         this.bookPickedUp = true;
         this.bookSprite.destroy();
         this.bookSprite = null;
+        this.sound.play('son_recup_item');
 
         // Faire disparaître immédiatement tous les ennemis restants
         this.enemyColliders.forEach(c => c.destroy());
@@ -1057,60 +1108,133 @@ export class Game extends Scene
     {
         this.destroyMinimap();
 
-        // Taille de la minimap et marges
-        const S = 180;   // taille en pixels écran
-        const M = 16;    // marge depuis le bord haut-gauche
-        const P = 4;     // épaisseur du cadre (padding entre bordure et image)
+        const R  = 90;                  // rayon du cercle en pixels écran
+        const M  = 20;                  // marge depuis le coin bas-gauche
+        const S  = R * 2;               // taille du viewport carré
+        const H  = this.scale.height;
 
-        // Caméra minimap (viewport = zone image sans le cadre)
-        this.miniCam = this.cameras.add(M + P, M + P, S, S);
-        this.miniCam.setZoom(S / Math.max(mapW, mapH));
+        // ── Caméra minimap (bas-gauche) ───────────────────────────────────────
+        this.miniCam = this.cameras.add(M, H - M - S, S, S);
+        this.miniCam.setZoom(0.3);
         this.miniCam.setBounds(0, 0, mapW, mapH);
         this.miniCam.setBackgroundColor(0x080c18);
-        this.miniCam.centerOn(mapW / 2, mapH / 2);
+        this.miniCam.startFollow(this.player.sprite, true);
 
-        // Cadre décoratif (fixe à l'écran, non rendu par la miniCam)
-        this.miniFrame = this.add.graphics().setScrollFactor(0).setDepth(502);
+        // ── Masque circulaire via Filter (Phaser 4 WebGL) ─────────────────────
+        // Texture canvas : cercle blanc (alpha=1) sur fond transparent (alpha=0)
+        const maskKey = '__minimap_circle_mask__';
+        if (this.textures.exists(maskKey)) this.textures.remove(maskKey);
+        const canvas  = document.createElement('canvas');
+        canvas.width  = S;
+        canvas.height = S;
+        const ctx = canvas.getContext('2d')!;
+        ctx.clearRect(0, 0, S, S);
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(R, R, R, 0, Math.PI * 2);
+        ctx.fill();
+        this.textures.addCanvas(maskKey, canvas);
+        this.miniCam.filters.internal.addMask(maskKey);
 
-        // Fond semi-transparent derrière la minimap
-        this.miniFrame.fillStyle(0x000000, 0.45);
-        this.miniFrame.fillRect(M, M, S + P * 2, S + P * 2);
+        // ── Cacher le sprite joueur, remplacé par un point ────────────────────
+        this.miniCam.ignore(this.player.sprite);
+        this.miniCam.ignore(this.player.projectiles);
+        for (const bar of this.player.hpObjects) this.miniCam.ignore(bar);
 
-        // Bordure extérieure épaisse bleue
-        this.miniFrame.lineStyle(3, 0x4a88cc, 1);
-        this.miniFrame.strokeRect(M, M, S + P * 2, S + P * 2);
-
-        // Liseré intérieur fin
-        this.miniFrame.lineStyle(1, 0x88ccff, 0.5);
-        this.miniFrame.strokeRect(M + P, M + P, S, S);
-
-        // Coins dorés
-        const cx = [M, M + S + P * 2];
-        const cy = [M, M + S + P * 2];
-        for (const fx of cx) {
-            for (const fy of cy) {
-                const dx = fx === M ? 1 : -1;
-                const dy = fy === M ? 1 : -1;
-                this.miniFrame.lineStyle(2, 0xffdd88, 0.9);
-                this.miniFrame.lineBetween(fx, fy, fx + dx * 10, fy);
-                this.miniFrame.lineBetween(fx, fy, fx, fy + dy * 10);
-            }
-        }
-
-        this.miniCam.ignore(this.miniFrame);
-
-        // Point joueur (visible miniCam seulement, ignoré par la cam principale)
+        // Point joueur en espace monde (suivi dans update)
         this.miniDot = this.add
-            .rectangle(this.player.sprite.x, this.player.sprite.y, 12, 12, 0xff3333)
+            .rectangle(this.player.sprite.x, this.player.sprite.y, 14, 14, 0xff4444)
             .setDepth(99999);
         this.cameras.main.ignore(this.miniDot);
+
+        // Marqueur de quête : croix dorée, visible miniCam uniquement
+        // Bras de 50px monde (≈15px écran au zoom 0.3), épaisseur 18px
+        const ARM = 22; const THK = 5;
+        this.miniMarker = this.add.graphics().setDepth(99998).setVisible(false);
+        // Contour sombre pour la lisibilité
+        this.miniMarker.fillStyle(0x000000, 0.7);
+        this.miniMarker.fillRect(-(ARM + 3), -(THK + 3), (ARM + 3) * 2, (THK + 3) * 2);
+        this.miniMarker.fillRect(-(THK + 3), -(ARM + 3), (THK + 3) * 2, (ARM + 3) * 2);
+        // Croix dorée
+        this.miniMarker.fillStyle(0xffdd00, 1);
+        this.miniMarker.fillRect(-ARM, -THK, ARM * 2, THK * 2);
+        this.miniMarker.fillRect(-THK, -ARM, THK * 2, ARM * 2);
+        this.cameras.main.ignore(this.miniMarker);
+
+        // La bordure circulaire est gérée en CSS (App.vue .minimap-frame)
+        // pour éviter les problèmes de clipping du filtre masque de la miniCam.
+    }
+
+    /**
+     * Retourne la position monde du prochain objectif de quête à afficher
+     * sur la minimap, ou null si aucun marqueur n'est nécessaire.
+     *
+     * Logique multi-map : si la cible finale est sur une autre map,
+     * on guide le joueur vers la zone de sortie pertinente.
+     */
+    private getQuestMarkerPosition (): { x: number; y: number } | null
+    {
+        const q   = gameConfig.currentQuestId;
+        const map = this.currentMapId;
+
+        switch (q) {
+
+            // ── Trouver le druide (chemin principale → chemin-druid → druide) ──
+            case 'seek_eldran':
+                if (map === 'principale'   && this.druidZone)        return xy(this.druidZone);
+                if (map === 'chemin-druid' && this.druidExitZone)    return xy(this.druidExitZone);
+                if (map === 'druide'       && this.druidNPC)         return xy(this.druidNPC);
+                return null;
+
+            // ── Trouver le livre sacré dans la grotte ─────────────────────────
+            case 'find_sacred_book':
+                if (map === 'principale'   && this.grotteZone)         return xy(this.grotteZone);
+                if (map === 'chemin-druid' && this.returnVillageZone)  return xy(this.returnVillageZone);
+                if (map === 'druide'       && this.returnCheminZone)   return xy(this.returnCheminZone);
+                // Dans la grotte : déjà à destination, pas de marqueur
+                return null;
+
+            // ── Retourner voir le druide avec le livre ────────────────────────
+            case 'return_to_druid':
+                if (map === 'principale'   && this.druidZone)        return xy(this.druidZone);
+                if (map === 'chemin-druid' && this.druidExitZone)    return xy(this.druidExitZone);
+                if (map === 'druide'       && this.druidNPC)         return xy(this.druidNPC);
+                if (map === 'grotte'       && this.returnGrotteZone) return xy(this.returnGrotteZone);
+                return null;
+
+            // ── Effectuer le rituel au monument ──────────────────────────────
+            case 'monument_ritual':
+                if (map === 'principale'   && this.monumentZone)       return xy(this.monumentZone);
+                if (map === 'chemin-druid' && this.returnVillageZone)  return xy(this.returnVillageZone);
+                if (map === 'druide'       && this.returnCheminZone)   return xy(this.returnCheminZone);
+                if (map === 'grotte'       && this.returnGrotteZone)   return xy(this.returnGrotteZone);
+                return null;
+
+            // ── Entrer dans le portail corrompu ───────────────────────────────
+            case 'enter_chaos_portal':
+                if (map === 'principale')
+                    return this.corruptedPortal
+                        ? xy(this.corruptedPortal)
+                        : { x: this.PORTAL_X, y: this.PORTAL_Y };
+                if (map === 'chemin-druid' && this.returnVillageZone)  return xy(this.returnVillageZone);
+                if (map === 'druide'       && this.returnCheminZone)   return xy(this.returnCheminZone);
+                if (map === 'grotte'       && this.returnGrotteZone)   return xy(this.returnGrotteZone);
+                return null;
+        }
+
+        return null;
     }
 
     private destroyMinimap (): void
     {
-        if (this.miniCam)   { this.cameras.remove(this.miniCam);  this.miniCam   = null; }
-        if (this.miniFrame) { this.miniFrame.destroy();            this.miniFrame = null; }
-        if (this.miniDot)   { this.miniDot.destroy();              this.miniDot   = null; }
+        if (this.miniCam)     { this.cameras.remove(this.miniCam);  this.miniCam     = null; }
+        if (this.miniFrame)   { this.miniFrame.destroy();           this.miniFrame   = null; }
+        if (this.miniDot)     { this.miniDot.destroy();             this.miniDot     = null; }
+        if (this.miniMarker)  { this.miniMarker.destroy();          this.miniMarker  = null; }
+        if (this.miniOverlay) { this.miniOverlay.destroy();         this.miniOverlay = null; }
+        if (this.textures.exists('__minimap_circle_mask__')) {
+            this.textures.remove('__minimap_circle_mask__');
+        }
     }
 
     // ─── Nettoyage ────────────────────────────────────────────────────────────────

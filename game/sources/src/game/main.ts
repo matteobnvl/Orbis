@@ -7,7 +7,7 @@ import { ChaosWorld }           from './scenes/ChaosWorld';
 const config: Phaser.Types.Core.GameConfig = {
     type: AUTO,
     backgroundColor: '#0a0e1a',
-    audio: { noAudio: true },
+    // enable audio for Phaser (was previously disabled)
     render: {
         antialias:   false,  // pas de lissage sur les bords
         pixelArt:    true,   // désactive le filtre bilinéaire sur les textures

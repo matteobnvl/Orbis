@@ -17,6 +17,7 @@ const showModal       = ref(false);
 const playing         = ref(false);
 const showWorldSelect = ref(false);
 const showGameOver    = ref(false);
+const inCinematic     = ref(false);
 const loadingGame     = ref(false);
 const gameError       = ref<string | null>(null);
 
@@ -102,6 +103,8 @@ onMounted(() => {
   EventBus.on('resource-collected',  onResourceCollected);
   EventBus.on('game:quit',           onGameQuit);
   EventBus.on('player:dead',         onPlayerDead);
+  EventBus.on('cinematic:start', () => { inCinematic.value = true;  });
+  EventBus.on('cinematic:end',   () => { inCinematic.value = false; });
 });
 onUnmounted(() => {
   EventBus.off('portal-enter',       onPortalEnter);
@@ -123,6 +126,7 @@ function formatDate(iso: string) {
     <QuestHUD v-if="playing && gameState" :game-state="gameState.data" />
     <SettingsPanel v-if="playing" />
     <GameOverScreen v-if="showGameOver" @close="showGameOver = false" />
+    <div v-if="playing && !inCinematic" class="minimap-frame" />
 
     <div v-if="!playing" class="overlay">
       <header class="nav">
@@ -208,6 +212,19 @@ function formatDate(iso: string) {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
+}
+
+.minimap-frame {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  border: 4px solid #000000;
+  box-shadow: 0 0 0 2px #4a88cc;
+  pointer-events: none;
+  z-index: 10;
 }
 
 .overlay {
