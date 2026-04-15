@@ -190,6 +190,13 @@ export class Game extends Scene
             this.tiledLayers.push(arbreFin);
         }
 
+        // 'pont' : toujours EN-DESSOUS du joueur (depth 3, entre Base et base arbre)
+        const pontLayer = map.createLayer('pont', tilesets, 0, 0);
+        if (pontLayer) {
+            pontLayer.setDepth(3);
+            this.tiledLayers.push(pontLayer);
+        }
+
         // Bounds caméra + physique
         this.physics.world.setBounds(0, 0, MAP_W, MAP_H);
         this.cameras.main.setBounds(0, 0, MAP_W, MAP_H);
