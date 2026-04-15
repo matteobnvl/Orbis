@@ -199,11 +199,14 @@ export class Game extends Scene
      * Décide quelle cinématique lancer lors d'une interaction avec le Druide.
      *
      * Conditions (priorité décroissante) :
-     *   1. Le joueur a le livre  → TODO cinématique "avec le livre" (à implémenter)
-     *   2. Sinon                 → cinématique "Druide grognon"
+     *   1. Quête find_sacred_book ou return_to_druid + livre en inventaire
+     *      → DRUIDE_SUCCESS_CINEMATIC (pose ready_for_monument + quête monument_ritual)
+     *   2. Quête find_sacred_book ou return_to_druid sans livre
+     *      → DRUIDE_ANGRY_CINEMATIC
+     *   3. Sinon (début de partie / quête seek_eldran)
+     *      → DRUIDE_CINEMATIC (introduction, donne la quête find_sacred_book)
      *
-     * Appelée depuis une zone de déclenchement NPC (overlap, EventBus, etc.)
-     * quand le Druide sera placé sur la map.
+     * Appelée par checkDruidNPCProximity() quand le joueur s'approche du NPC.
      */
     private checkQuestProgress (): void
     {
