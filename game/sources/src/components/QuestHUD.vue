@@ -5,7 +5,9 @@ import type { GameStateData, Quest } from '../composables/useGameState';
 
 const props = defineProps<{ gameState: GameStateData }>();
 
-const visible  = ref(false);
+// Visible immédiatement si une quête est déjà active (partie continuée),
+// masqué pendant les cinématiques, révélé à la fin de chaque cinématique.
+const visible  = ref(!!props.gameState.currentQuestId);
 const expanded = ref(true);
 
 const currentQuest = computed<Quest | null>(() => {
