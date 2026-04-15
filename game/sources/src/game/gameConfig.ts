@@ -21,4 +21,10 @@ export const gameConfig = {
      * (Sera alimenté quand le système d'inventaire sera implémenté.)
      */
     inventory: [] as string[],
+
+    /**
+     * Nombre de cristaux récoltés dans le Monde Chaotique.
+     * Synchronisé depuis App.vue dès que gameState change.
+     */
+    crystals: 0,
 };

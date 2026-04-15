@@ -25,6 +25,7 @@ watch(gameState, (gs) => {
   if (!gs) return;
   gameConfig.flags          = { ...gs.data.flags };
   gameConfig.currentQuestId = gs.data.currentQuestId ?? null;
+  gameConfig.crystals       = gs.data.crystals ?? 0;
   // gameConfig.inventory = [...gs.data.inventory]; // à activer quand l'inventaire sera ajouté
 }, { deep: true, immediate: true });
 
@@ -58,6 +59,14 @@ onUnmounted(() => EventBus.off('portal-enter', onPortalEnter));
 // ── Quête ajoutée en fin de cinématique ──────────────────────────────────────
 import type { QuestPayload, FlagPayload } from './game/cinematics/types';
 
+async function onResourceCollected (payload: { type: string; count: number }): Promise<void> {
+  if (payload.type !== 'crystal') return;
+  gameConfig.crystals = payload.count;
+  if (gameState.value) {
+    await updateGameState({ crystals: payload.count });
+  }
+}
+
 async function onFlagSet (flag: FlagPayload): Promise<void> {
   gameConfig.flags = { ...gameConfig.flags, [flag.key]: flag.value };
   if (gameState.value) {
@@ -76,23 +85,26 @@ async function onQuestAdd (quest: QuestPayload): Promise<void> {
   );
   await updateGameState({
     currentQuestId: quest.id,
-    quests: [...updatedQuests, { ...quest, status: 'active', startedAt: new Date().toISOString() }],
+    chapter:        quest.chapter ?? current.chapter,
+    quests:         [...updatedQuests, { ...quest, status: 'active', startedAt: new Date().toISOString() }],
   });
 }
 
 function onGameQuit () { playing.value = false; }
 
 onMounted(() => {
-  EventBus.on('portal-enter', onPortalEnter);
-  EventBus.on('quest:add',    onQuestAdd);
-  EventBus.on('flag:set',     onFlagSet);
-  EventBus.on('game:quit',    onGameQuit);
+  EventBus.on('portal-enter',        onPortalEnter);
+  EventBus.on('quest:add',           onQuestAdd);
+  EventBus.on('flag:set',            onFlagSet);
+  EventBus.on('resource-collected',  onResourceCollected);
+  EventBus.on('game:quit',           onGameQuit);
 });
 onUnmounted(() => {
-  EventBus.off('portal-enter', onPortalEnter);
-  EventBus.off('quest:add',    onQuestAdd);
-  EventBus.off('flag:set',     onFlagSet);
-  EventBus.off('game:quit',    onGameQuit);
+  EventBus.off('portal-enter',       onPortalEnter);
+  EventBus.off('quest:add',          onQuestAdd);
+  EventBus.off('flag:set',           onFlagSet);
+  EventBus.off('resource-collected', onResourceCollected);
+  EventBus.off('game:quit',          onGameQuit);
 });
 
 function formatDate(iso: string) {

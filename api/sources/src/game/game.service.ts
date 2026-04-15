@@ -59,6 +59,7 @@ export class GameService {
       currentQuestId: null,
       quests:         [],
       flags:          {},
+      crystals:       0,
     };
 
     return this.statesRepo.save(

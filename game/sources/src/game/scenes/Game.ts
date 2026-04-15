@@ -74,6 +74,11 @@ export class Game extends Scene
     {
         const questId = gameConfig.currentQuestId;
 
+        // Chapitre 2 : reprendre directement sur le monde chaotique (sans cinématique)
+        if (questId === 'collect_crystals') {
+            this.scene.start('ChaosWorld');
+            return;
+        }
 
         // La map principale est toujours construite en premier :
         // c'est elle qui instancie le joueur et branche la caméra.
@@ -761,13 +766,26 @@ export class Game extends Scene
             this.corruptedPortal.x, this.corruptedPortal.y,
         );
         if (dist < 28) {
-            this.player.freeze();
-            this.cameras.main.shake(600, 0.03);
-            this.cameras.main.flash(300, 120, 0, 140);
+            // Empêche tout re-trigger pendant la transition
+            this.corruptedPortal = null;
 
-            // TODO: this.scene.start('ChaosWorld') quand la scène existe
-            // En attendant : dégèle le joueur après l'effet visuel
-            this.time.delayedCall(800, () => { this.player.unfreeze(); });
+            this.player.freeze();
+
+            // ── Effet glitch ──────────────────────────────────────────────────
+            this.cameras.main.shake(300, 0.04);
+            this.cameras.main.flash(180, 140, 0, 180);
+
+            this.time.delayedCall(200, () => {
+                this.cameras.main.flash(120, 255, 255, 255); // inversion blanche
+            });
+            this.time.delayedCall(340, () => {
+                this.cameras.main.flash(180, 0, 0, 0);       // fondu noir
+            });
+
+            // ── Transition vers le Monde Chaotique ───────────────────────────
+            this.time.delayedCall(620, () => {
+                this.scene.start('ChaosWorld', { fromPortal: true });
+            });
         }
     }
 

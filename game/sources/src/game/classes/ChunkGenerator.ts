@@ -23,6 +23,7 @@ const GROUND_TILES: Record<Biome, string[]> = {
     [Biome.Ice]:    ['tile_dirt', 'tile_dirt', 'tile_dirt_v1', 'tile_dirt_v2'],
     [Biome.Water]:  ['tile_water', 'tile_water', 'tile_water_v1', 'tile_water_v2', 'tile_water_v3', 'tile_water_v4'],
     [Biome.Fire]:   ['tile_dirt', 'tile_dirt', 'tile_dirt_v1', 'tile_dirt_v2', 'tile_dirt_v3'],
+    [Biome.Chaos]:  ['tile_dirt', 'tile_dirt_v1', 'tile_dirt_v2', 'tile_dirt_v3'],
 };
 
 /** Teinte appliquée aux tiles de sol (0xffffff = pas de teinte). */
@@ -31,6 +32,7 @@ const GROUND_TINT: Record<Biome, number> = {
     [Biome.Ice]:    0xc0d8ff, // bleu glacé
     [Biome.Water]:  0xffffff,
     [Biome.Fire]:   0xff9966, // ocre chaud
+    [Biome.Chaos]:  0x6600aa, // violet sombre
 };
 
 // ── Config décors par biome ──────────────────────────────────────────────────
@@ -87,6 +89,15 @@ const DECORATIONS: Record<Biome, DecorationDef[]> = {
         { key: 'stick_9',       w: 36,  h: 44,  hasPhysics: false, tint: 0xcc5522 },
         { key: 'stick_10',      w: 44,  h: 56,  hasPhysics: false, tint: 0xaa4411 },
         { key: 'tree_trunk_big',w: 48,  h: 64,  hasPhysics: true,  pw: 20, ph: 16, tint: 0xcc4400, originY: 1 },
+    ],
+    [Biome.Chaos]: [
+        { key: 'rock_1',   w: 52,  h: 44,  hasPhysics: true,  tint: 0x6600cc },
+        { key: 'rock_2',   w: 48,  h: 40,  hasPhysics: true,  tint: 0x440088 },
+        { key: 'rock_6',   w: 56,  h: 48,  hasPhysics: true,  tint: 0x8800ff },
+        { key: 'rock_9',   w: 48,  h: 40,  hasPhysics: true,  tint: 0x550099 },
+        { key: 'stick_2',  w: 36,  h: 48,  hasPhysics: false, tint: 0x9922cc },
+        { key: 'stick_4',  w: 36,  h: 44,  hasPhysics: false, tint: 0x7711aa },
+        { key: 'stick_12', w: 48,  h: 56,  hasPhysics: false, tint: 0xaa33dd },
     ],
 };
 

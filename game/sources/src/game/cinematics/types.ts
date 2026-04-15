@@ -16,6 +16,8 @@ export interface QuestPayload {
     id:          string;
     title:       string;
     description: string;
+    /** Si défini, met à jour le chapitre en cours dans le game state. */
+    chapter?:    number;
 }
 
 // ─── Étapes du scénario ───────────────────────────────────────────────────────
@@ -60,6 +62,8 @@ export type CinematicStep = DialogueStep | ActionStep;
 // ─── Config complète d'une cinématique ───────────────────────────────────────
 
 export interface CinematicConfig {
-    speakers: Record<string, SpeakerConfig>;
-    steps:    CinematicStep[];
+    speakers:     Record<string, SpeakerConfig>;
+    steps:        CinematicStep[];
+    /** Scène Phaser appelante — reçoit les events `cinematic:*`. Par défaut : 'Game'. */
+    callerScene?: string;
 }

@@ -39,6 +39,12 @@ export class CinematicScene extends Phaser.Scene
 
     constructor () { super({ key: 'CinematicScene' }); }
 
+    /** Scène Phaser qui recevra les events `cinematic:*` (configurable via CinematicConfig). */
+    private get callerScene (): Phaser.Scene | null
+    {
+        return this.scene.get(this.config.callerScene ?? 'Game') as Phaser.Scene | null;
+    }
+
     init (data: CinematicConfig): void
     {
         this.config  = data;
@@ -497,7 +503,7 @@ export class CinematicScene extends Phaser.Scene
         const { width: W, height: H } = this.cameras.main;
 
         // Tremblement caméra (relayé aussi à la scène Game derrière l'overlay)
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:shake');
+        this.callerScene?.events.emit('cinematic:shake');
         this.cameras.main.shake(500, 0.03);
 
         // Overlay d'inversion : blanc + blend DIFFERENCE = invert couleurs WebGL
@@ -562,7 +568,7 @@ export class CinematicScene extends Phaser.Scene
 
     private actionPortal (target?: string): void
     {
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:portal', target);
+        this.callerScene?.events.emit('cinematic:portal', target);
 
         const portrait = target ? this.portraits.get(target) : undefined;
         const px = portrait ? portrait.x : this.cameras.main.width / 2;
@@ -590,7 +596,7 @@ export class CinematicScene extends Phaser.Scene
 
     private actionAbsorb (target?: string): void
     {
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:absorb', target);
+        this.callerScene?.events.emit('cinematic:absorb', target);
 
         const portrait = target ? this.portraits.get(target) : undefined;
         if (!portrait) { this.locked = false; this.step++; this.processStep(); return; }
@@ -615,7 +621,7 @@ export class CinematicScene extends Phaser.Scene
 
     private actionFlashShake (): void
     {
-        (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:shake');
+        this.callerScene?.events.emit('cinematic:shake');
         this.cameras.main.flash(280, 255, 255, 255);
         this.cameras.main.shake(520, 0.014);
         this.time.delayedCall(900, () => {
@@ -642,7 +648,7 @@ export class CinematicScene extends Phaser.Scene
         const R  = Math.min(W, H) * 0.21; // rayon adapté à la taille de l'écran
 
         // ── Signal vers Game.ts ───────────────────────────────────────────────
-        (this.scene.get('Game') as Phaser.Scene | null)
+        this.callerScene
             ?.events.emit('cinematic:corrupt_portal');
 
         // ── Halo de fond (cercles concentriques, scale 0 → 1) ─────────────────
@@ -823,7 +829,7 @@ export class CinematicScene extends Phaser.Scene
             duration: 700,
             ease:     'Sine.easeIn',
             onComplete: () => {
-                (this.scene.get('Game') as Phaser.Scene | null)?.events.emit('cinematic:end');
+                this.callerScene?.events.emit('cinematic:end');
                 this.scene.stop('CinematicScene');
             },
         });
